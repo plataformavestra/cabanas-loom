@@ -751,7 +751,8 @@ $('msgWaSave').onclick=async()=>{
 /* ---------- estoque: botijões de gás e taças extras ---------- */
 const GAS_NOME={em_uso:'Em uso',cheio:'Cheio, de reserva',vazio:'Vazio',nada:'Sem informação'};
 const hojeIso=()=>iso(new Date());
-const nOcup=b=>b.source!=='manual'; // conta reservas (site, Airbnb, Booking e as lançadas por você); bloqueios sem hóspede não contam
+const fechadoOta=b=>b.source!=='manual'&&b.source!=='reserva'&&b.source!=='site'&&/^Fechado pelo /.test(b.note||''); // noite fechada pela plataforma (sem hóspede)
+const nOcup=b=>b.source!=='manual'&&!fechadoOta(b); // conta reservas (site, Airbnb, Booking e as lançadas por você); bloqueios sem hóspede não contam
 const plDias=n=>n+(n===1?' dia':' dias'),plNoites=n=>n+(n===1?' noite ocupada':' noites ocupadas');
 function diasEntre(a,b){return Math.round((fromIso(b)-fromIso(a))/86400000)}
 function noitesOcupadas(cab,a,b){ // datas (noites) ocupadas no intervalo [a,b)
@@ -1069,11 +1070,12 @@ let iniPer='mes';
 function noiteCanal(cab,d){ // canal que ocupa a noite d da cabana (ou null); 'bloq' se só houver bloqueio seu
   const l=blocks.filter(b=>b.cabin_id===cab&&b.start_date<=d&&d<b.end_date);
   if(!l.length)return null;
-  for(const c of CANAL_PRIO)if(l.some(b=>b.source===c))return c;
-  return l.some(b=>b.source==='manual')?'bloq':(l[0].source);
+  const reais=l.filter(b=>!fechadoOta(b));
+  for(const c of CANAL_PRIO)if(reais.some(b=>b.source===c))return c;
+  return l.some(b=>b.source==='manual'||fechadoOta(b))?'bloq':(l[0].source);
 }
 function estadiasCanal(cab){ // reservas (sem bloqueios), unindo duplicadas entre canais
-  const l=blocks.filter(b=>b.cabin_id===cab&&b.source!=='manual').slice().sort((a,b)=>a.start_date<b.start_date?-1:a.start_date>b.start_date?1:CANAL_PRIO.indexOf(a.source)-CANAL_PRIO.indexOf(b.source));
+  const l=blocks.filter(b=>b.cabin_id===cab&&b.source!=='manual'&&!fechadoOta(b)).slice().sort((a,b)=>a.start_date<b.start_date?-1:a.start_date>b.start_date?1:CANAL_PRIO.indexOf(a.source)-CANAL_PRIO.indexOf(b.source));
   const out=[];l.forEach(b=>{const u=out[out.length-1];
     if(u&&b.start_date<u.end){if(b.end_date>u.end)u.end=b.end_date;if(CANAL_PRIO.indexOf(b.source)<CANAL_PRIO.indexOf(u.canal)){u.canal=b.source;u.b=b}}
     else out.push({cab,start:b.start_date,end:b.end_date,canal:b.source,b})});
@@ -1599,7 +1601,9 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
 function cabinFilter(){return $('calCabin').value}
 function occupancy(day){ // retorna lista de origens que ocupam a noite `day`
   const k=iso(day),f=cabinFilter();
-  return blocks.filter(b=>(f==='all'||b.cabin_id===f)&&b.start_date<=k&&k<b.end_date).map(b=>b.source);
+  const l=blocks.filter(b=>(f==='all'||b.cabin_id===f)&&b.start_date<=k&&k<b.end_date);
+  const reais=l.filter(b=>!fechadoOta(b)),fech=l.filter(fechadoOta);
+  return reais.map(b=>b.source).concat(fech.length?['manual']:[]);
 }
 function renderCal(){
   const wrap=$('months');wrap.innerHTML='';
@@ -1636,7 +1640,7 @@ function renderCal(){
 }
 function estadiasCal(cab){ // reservas (unindo duplicadas entre canais) + bloqueios seus, cada um como uma barra
   const out=estadiasCanal(cab).map(e=>({start:e.start,end:e.end,bloq:false}));
-  blocks.filter(b=>b.cabin_id===cab&&b.source==='manual').forEach(b=>out.push({start:b.start_date,end:b.end_date,bloq:true}));
+  blocks.filter(b=>b.cabin_id===cab&&(b.source==='manual'||fechadoOta(b))).forEach(b=>out.push({start:b.start_date,end:b.end_date,bloq:true}));
   return out;
 }
 function pick(k){

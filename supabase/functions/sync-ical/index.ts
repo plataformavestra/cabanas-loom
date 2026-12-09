@@ -19,7 +19,7 @@ function parseIcs(txt) {
     if (line === 'END:VEVENT') {
       if (cur && cur.start && cur.status !== 'CANCELLED') {
         const end = cur.end && cur.end > cur.start ? cur.end : addDay(cur.start);
-        events.push({ start: cur.start, end });
+        events.push({ start: cur.start, end, summary: cur.summary || '' });
       }
       cur = null; continue;
     }
@@ -31,6 +31,7 @@ function parseIcs(txt) {
     if (name === 'DTSTART') cur.start = ymd(val);
     else if (name === 'DTEND') cur.end = ymd(val);
     else if (name === 'STATUS') cur.status = val.toUpperCase();
+    else if (name === 'SUMMARY') cur.summary = val;
   }
   return events;
 }
@@ -44,6 +45,16 @@ function addDay(s) {
   return d.toISOString().slice(0, 10);
 }
 // ---- fim do parser ----
+
+// Noite fechada pela plataforma (não é reserva): vira bloqueio, sem hóspede.
+// Regra do Felipe: as cabanas nunca aceitam reserva de 1 noite só, então evento de 1 noite é sempre bloqueio.
+// No Airbnb, o rótulo "Airbnb (Not available)" também indica noite fechada (as reservas vêm como "Reserved").
+const NOME = { airbnb: 'Airbnb', booking: 'Booking', vrbo: 'Vrbo' };
+function nota(platform, e) {
+  const noites = Math.round((Date.parse(e.end + 'T00:00:00Z') - Date.parse(e.start + 'T00:00:00Z')) / 86400000);
+  const rotuloFechado = platform === 'airbnb' && /not available|indispon/i.test(e.summary || '');
+  return (noites <= 1 || rotuloFechado) ? 'Fechado pelo ' + (NOME[platform] || platform) : null;
+}
 
 Deno.serve(async (req) => {
   const T0 = Date.now();
@@ -96,17 +107,18 @@ Deno.serve(async (req) => {
 
       const events = parseIcs(txt).filter((e) => e.end >= corte);
       lg('fonte ' + s.cabin_id + '/' + s.platform + ': ' + events.length + ' eventos');
-      const novos = new Map(events.map((e) => [e.start + '|' + e.end, e]));
+      const novos = new Map(events.map((e) => { const n = nota(s.platform, e); return [e.start + '|' + e.end + '|' + (n || ''), { ...e, note: n }]; }));
 
       const { data: atuais, error: e2 } = await admin.from('calendar_blocks')
-        .select('id,start_date,end_date').eq('cabin_id', s.cabin_id).eq('source', s.platform).gte('end_date', corte);
+        .select('id,start_date,end_date,note').eq('cabin_id', s.cabin_id).eq('source', s.platform).gte('end_date', corte);
       if (e2) throw new Error(e2.message);
 
       lg('banco: ' + atuais.length + ' bloqueios atuais');
-      const existentes = new Set(atuais.map((b) => b.start_date + '|' + b.end_date));
-      const remover = atuais.filter((b) => !novos.has(b.start_date + '|' + b.end_date)).map((b) => b.id);
+      const chave = (b) => b.start_date + '|' + b.end_date + '|' + (b.note || '');
+      const existentes = new Set(atuais.map(chave));
+      const remover = atuais.filter((b) => !novos.has(chave(b))).map((b) => b.id);
       const inserir = [...novos.entries()].filter(([k]) => !existentes.has(k))
-        .map(([, e]) => ({ cabin_id: s.cabin_id, start_date: e.start, end_date: e.end, source: s.platform, note: null }));
+        .map(([, e]) => ({ cabin_id: s.cabin_id, start_date: e.start, end_date: e.end, source: s.platform, note: e.note }));
 
       if (remover.length) {
         const { error: e3 } = await admin.from('calendar_blocks').delete().in('id', remover);
