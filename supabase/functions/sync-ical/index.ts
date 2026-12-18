@@ -114,10 +114,13 @@ Deno.serve(async (req) => {
       if (e2) throw new Error(e2.message);
 
       lg('banco: ' + atuais.length + ' bloqueios atuais');
+      // Estadias que já terminaram (saída até hoje) NUNCA são apagadas: o Airbnb tira a reserva do
+      // calendário depois do check-out, e isso não é cancelamento. Só some do painel o que ainda não terminou.
       const chave = (b) => b.start_date + '|' + b.end_date + '|' + (b.note || '');
-      const existentes = new Set(atuais.map(chave));
-      const remover = atuais.filter((b) => !novos.has(chave(b))).map((b) => b.id);
-      const inserir = [...novos.entries()].filter(([k]) => !existentes.has(k))
+      const chavePassada = (ini, fim) => ini + '|' + fim;
+      const existentes = new Set(atuais.map((b) => (b.end_date > hoje ? chave(b) : chavePassada(b.start_date, b.end_date))));
+      const remover = atuais.filter((b) => b.end_date > hoje && !novos.has(chave(b))).map((b) => b.id);
+      const inserir = [...novos.entries()].filter(([k, e]) => !existentes.has(e.end > hoje ? k : chavePassada(e.start, e.end)))
         .map(([, e]) => ({ cabin_id: s.cabin_id, start_date: e.start, end_date: e.end, source: s.platform, note: e.note }));
 
       if (remover.length) {
