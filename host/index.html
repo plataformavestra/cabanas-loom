@@ -23,21 +23,26 @@ select{color:var(--ink)}
 .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
 .dow{font-size:11px;color:var(--mut);text-align:center;padding:2px 0}
 .day{border:1px solid var(--line);border-radius:6px;background:#fff;display:flex;align-items:flex-start;padding:3px 5px;font-size:12px;position:relative;user-select:none}
+.vazio-cal{grid-column:1/-1;text-align:center;color:var(--mut);padding:60px 16px;border:1px dashed var(--line);border-radius:10px}
+.escolha{display:grid;gap:10px;margin-top:14px}
+.escolha button{background:var(--acc);color:#fff;border:0;padding:15px;font-size:17px}
+.dlg{position:fixed;inset:0;background:rgba(30,22,14,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:30}
+.dlg>div{background:var(--card);border-radius:14px;padding:20px;width:100%;max-width:360px}
+.dlg h2{font:500 20px Georgia,'Times New Roman',serif;margin:0}
+.dlg .x{display:block;margin:12px 0 0 auto}
 #months .grid{position:relative;grid-template-columns:repeat(7,minmax(0,1fr))}
 #months .day{aspect-ratio:auto;height:66px}#months .day.past{opacity:1;color:#b5aa9b;background:#fbf8f2}
 #months .day.hoje{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
 #months .day.hoje b{background:var(--acc);color:#fff;min-width:20px;height:20px;border-radius:10px;display:flex;align-items:center;justify-content:center;margin:-1px 0 0 -2px;font-weight:700}
-#months.duas .day{height:82px}
 .estb{position:absolute;height:26px;top:28px;display:flex;align-items:center;background:var(--c);color:#fff;font-size:12px;font-weight:600;pointer-events:none;z-index:1;min-width:0;padding:0 7px;box-shadow:0 0 0 1.5px #fff}
 .estb span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .estb.ini{border-top-left-radius:13px;border-bottom-left-radius:13px;padding-left:10px}.estb.fim{border-top-right-radius:13px;border-bottom-right-radius:13px;padding-right:10px}
 .estb.foi{background:color-mix(in srgb,var(--c) 32%,#fff);color:color-mix(in srgb,var(--c) 70%,#000)}
-#months.duas .estb{height:23px;top:24px;font-size:11px}#months.duas .estb.l1{top:52px}
 .leg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin:8px 0}
 .leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .hint{font-size:13px;color:var(--mut)}
 #det{position:sticky;top:6px;z-index:3;min-height:62px;margin-bottom:14px;border:1px solid var(--line);padding:10px 12px;border-radius:8px;background:#f6efe2;font-size:14px;white-space:pre-line}
-.hide{display:none}
+.hide{display:none!important}
 @media(max-width:720px){.months{grid-template-columns:1fr}main{padding:12px 8px 32px}.bar select{width:100%}.bar button{flex:1}.card{padding:12px 10px}}
 </style>
 </head>
@@ -55,7 +60,7 @@ select{color:var(--ink)}
       </div>
       <div id="det"></div>
       <div class="months" id="months"></div>
-      <div class="leg">
+      <div class="leg" id="leg">
         <span><i style="background:var(--reserva)"></i>Reservas de Antonio</span>
         <span><i style="background:var(--manual)"></i>Bloqueio (sem hóspede)</span>
         <span><i style="background:var(--airbnb)"></i>Airbnb</span>
@@ -63,11 +68,12 @@ select{color:var(--ink)}
         <span><i style="background:var(--vrbo)"></i>Vrbo</span>
         <span><i style="background:var(--site)"></i>Site</span>
       </div>
-      <div class="hint" id="dica"></div>
+      <div class="hint" id="dica">Barra mais clara: estadia que já terminou.</div>
       <div class="hint" id="atual"></div>
     </div>
   </div>
 </main>
+<div id="dlg" class="dlg hide" role="dialog" aria-modal="true"><div><h2>Qual cabana você quer ver?</h2><div class="escolha" id="ops"></div><button class="x" id="dlgx">Fechar</button></div></div>
 <script>
 // Página só de leitura: recebe apenas cabanas, datas, origem e primeiro nome (função calendario_host no banco).
 const SB_URL='https://voveeogibxytqladwiqr.supabase.co';
@@ -124,8 +130,9 @@ function detalhe(){
   d.textContent=br(diaSel)+'\n'+(l.length?l.join('\n'):'Livre');
 }
 function render(){
-  const wrap=$('months');wrap.innerHTML='';wrap.classList.toggle('duas',cabinFilter()==='all');
-  $('dica').textContent=(cabinFilter()==='all'&&cabins.length===2?'Barra de cima: '+cabins[0].nome+'. Barra de baixo: '+cabins[1].nome+'. ':'')+'Barra mais clara: estadia que já terminou.';
+  const wrap=$('months');wrap.innerHTML='';const sem=cabinFilter()==='all';
+  ['det','leg','dica'].forEach(i=>$(i).classList.toggle('hide',sem));
+  if(sem){const v=el('div','vazio-cal');v.appendChild(el('p',null,'Escolha uma cabana para ver o calendário.'));const b=el('button',null,'Escolher cabana');b.onclick=pedirCabana;v.appendChild(b);wrap.appendChild(v);return}
   const hoje=iso(new Date());
   for(let i=0;i<2;i++){
     const m=new Date(view.getFullYear(),view.getMonth()+i,1),box=el('div','mon');
@@ -144,6 +151,12 @@ function render(){
   }
   detalhe();
 }
+function pedirCabana(){
+  const o=$('ops');o.textContent='';cabins.forEach(c=>{const b=el('button',null,c.nome);b.onclick=()=>{$('dlg').classList.add('hide');$('cab').value=c.id;diaSel=null;render()};o.appendChild(b)});
+  $('dlg').classList.remove('hide');
+}
+$('dlgx').onclick=()=>$('dlg').classList.add('hide');
+$('dlg').onclick=e=>{if(e.target===$('dlg'))$('dlg').classList.add('hide')};
 function aviso(t){$('msg').textContent=t;$('msg').classList.remove('hide')}
 let pronto=false;
 async function carregar(){
@@ -155,15 +168,16 @@ async function carregar(){
   catch(_){aviso(pronto?'Sem conexão agora. O calendário abaixo pode estar desatualizado.':'Não foi possível carregar o calendário. Confira a internet e tente de novo.');return}
   if(!r){aviso('Este link não vale mais. Peça o link novo para o Felipe.');$('cal').classList.add('hide');pronto=false;return}
   const f=$('cab').value;cabins=r.cabanas;datas=r.datas;
-  $('cab').textContent='';[['all','Todas as cabanas'],...cabins.map(c=>[c.id,c.nome])].forEach(([v,n])=>{const o=el('option',null,n);o.value=v;$('cab').appendChild(o)});
+  $('cab').textContent='';[['all','Escolha a cabana…'],...cabins.map(c=>[c.id,c.nome])].forEach(([v,n])=>{const o=el('option',null,n);o.value=v;$('cab').appendChild(o)});
   $('cab').value=f&&cabins.some(c=>c.id===f)?f:'all';
   const h=new Date();$('atual').textContent='Atualizado em '+br(iso(h))+' às '+p2(h.getHours())+':'+p2(h.getMinutes())+'.';
-  $('msg').classList.add('hide');$('cal').classList.remove('hide');pronto=true;render();
+  const primeira=!pronto;$('msg').classList.add('hide');$('cal').classList.remove('hide');pronto=true;render();
+  if(primeira&&cabinFilter()==='all')pedirCabana();
 }
 const mover=n=>{view=new Date(view.getFullYear(),view.getMonth()+n,1);render()};
 $('prev').onclick=()=>mover(-1);$('next').onclick=()=>mover(1);
 $('today').onclick=()=>{const n=new Date();view=new Date(n.getFullYear(),n.getMonth(),1);render()};
-$('cab').onchange=render;
+$('cab').onchange=()=>{diaSel=null;render()};
 window.addEventListener('hashchange',carregar);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)carregar()});
 setInterval(()=>{if(!document.hidden)carregar()},120000);

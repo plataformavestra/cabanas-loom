@@ -51,16 +51,17 @@ main{padding:18px 22px 60px;max-width:1100px;margin:0 auto}
 .pv .day b{font-size:12px;font-weight:600;color:var(--ink);align-self:flex-end}
 .pv .day small{font-size:9px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .pv .day.alta{background:#f6ead6}.pv .day.rule{box-shadow:inset 0 0 0 2px #d9b98a}.pv .day.fer small{color:var(--bad)}
+.vazio-cal{grid-column:1/-1;text-align:center;color:var(--mut);padding:60px 16px;border:1px dashed var(--line);border-radius:10px}
+.escolha{display:grid;gap:10px;margin-top:14px}
+.escolha .btn{padding:14px 16px;font-size:16px}
 #months .grid{position:relative;grid-template-columns:repeat(7,minmax(0,1fr))}
 #months .day{aspect-ratio:auto;height:66px}#months .day.past{opacity:1;color:#b5aa9b;background:#fbf8f2}
 #months .day.hoje{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
 #months .day.hoje b{background:var(--acc);color:#fff;min-width:20px;height:20px;border-radius:10px;display:flex;align-items:center;justify-content:center;margin:-1px 0 0 -2px;font-weight:700}
-#months.duas .day{height:82px}
 .estb{position:absolute;height:26px;top:28px;display:flex;align-items:center;background:var(--c);color:#fff;font-size:12px;font-weight:600;pointer-events:none;z-index:1;min-width:0;padding:0 7px;box-shadow:0 0 0 1.5px #fff}
 .estb span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .estb.ini{border-top-left-radius:13px;border-bottom-left-radius:13px;padding-left:10px}.estb.fim{border-top-right-radius:13px;border-bottom-right-radius:13px;padding-right:10px}
 .estb.foi{background:color-mix(in srgb,var(--c) 32%,#fff);color:color-mix(in srgb,var(--c) 70%,#000)}
-#months.duas .estb{height:23px;top:24px;font-size:11px}#months.duas .estb.l1{top:52px}
 .leg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin:8px 0}
 .leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .selbar{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:12px}
@@ -192,7 +193,7 @@ th{font-weight:500;color:var(--mut);font-size:12px}
           <span><i style="background:var(--vrbo)"></i>Vrbo</span>
           <span><i style="background:var(--site)"></i>Site</span>
         </div>
-        <div class="hint">Cada barra é uma estadia, da entrada à saída, na cor de onde veio a reserva. Barra mais clara = estadia que já terminou. Em “Todas as cabanas”, a barra de cima é a Loom 1 e a de baixo é a Loom 2. O nome aparece quando a reserva é do site, quando você lançou com o nome na observação ou quando está num fechamento enviado ao DRE. Nas do Airbnb, Booking e Vrbo, use “Escrever nome” na lista abaixo. Para lançar datas, escolha uma cabana e clique no primeiro dia e depois no último dia da estadia (as noites ocupadas). O check-out é no dia seguinte ao último dia.</div>
+        <div class="hint">Cada barra é uma estadia, da entrada à saída, na cor de onde veio a reserva. Barra mais clara = estadia que já terminou. O nome aparece quando a reserva é do site, quando você lançou com o nome na observação ou quando está num fechamento enviado ao DRE. Nas do Airbnb, Booking e Vrbo, use “Escrever nome” na lista abaixo. Para lançar datas, clique no primeiro dia e depois no último dia da estadia (as noites ocupadas). O check-out é no dia seguinte ao último dia.</div>
         <div class="selbar" id="selbar" style="display:none">
           <div><label>Entrada (check-in)</label><input id="selIn" readonly></div>
           <div><label>Saída (check-out)</label><input id="selOut" readonly></div>
@@ -528,7 +529,7 @@ async function loadAll(){
 }
 function fillCabinSelects(){
   const keep1=$('calCabin').value,keep2=$('prCabin').value;
-  $('calCabin').innerHTML='<option value="all">Todas as cabanas</option>'+cabins.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
+  $('calCabin').innerHTML='<option value="all">Escolha a cabana…</option>'+cabins.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
   $('prCabin').innerHTML=cabins.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
   if(keep1)$('calCabin').value=keep1;if(keep2)$('prCabin').value=keep2;
 }
@@ -1592,6 +1593,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
   $('tab-ini').classList.toggle('hide',b.dataset.tab!=='ini');
   $('tab-cal').classList.toggle('hide',b.dataset.tab!=='cal');
+  if(b.dataset.tab==='cal'&&cabinFilter()==='all')pedirCabana();
   if(b.dataset.tab==='ini')renderIni();
   $('tab-preco').classList.toggle('hide',b.dataset.tab!=='preco');
   $('tab-sync').classList.toggle('hide',b.dataset.tab!=='sync');
@@ -1605,8 +1607,18 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
 
 /* ---------- calendário ---------- */
 function cabinFilter(){return $('calCabin').value}
+function pedirCabana(){ // janelinha para escolher a cabana antes de mostrar o calendário
+  if(!cabins.length)return;
+  const d=$('dlg'),f=$('dlgf');f.textContent='';f.onsubmit=e=>e.preventDefault();
+  const fechar=()=>{d.classList.add('hide');d.onclick=null;f.onsubmit=null};
+  f.appendChild(el('h3',null,'Qual cabana você quer ver?'));
+  const l=el('div','escolha');cabins.forEach(c=>{const b=el('button','btn',c.name);b.type='button';b.onclick=()=>{fechar();$('calCabin').value=c.id;$('calCabin').onchange()};l.appendChild(b)});f.appendChild(l);
+  const a=el('div','acts'),x=el('button','btn ghost','Fechar');x.type='button';x.onclick=fechar;a.appendChild(x);f.appendChild(a);
+  d.onclick=e=>{if(e.target===d)fechar()};d.classList.remove('hide');l.querySelector('button').focus();
+}
 function renderCal(){
-  const wrap=$('months');wrap.innerHTML='';wrap.classList.toggle('duas',cabinFilter()==='all');
+  const wrap=$('months');wrap.innerHTML='';
+  if(cabinFilter()==='all'){const v=el('div','vazio-cal');v.appendChild(el('p',null,'Escolha uma cabana para ver o calendário.'));const b=el('button','btn','Escolher cabana');b.onclick=pedirCabana;v.appendChild(b);wrap.appendChild(v);return}
   for(let i=0;i<2;i++){
     const m=new Date(view.getFullYear(),view.getMonth()+i,1);
     const box=document.createElement('div');box.className='mon';
