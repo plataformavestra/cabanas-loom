@@ -53,6 +53,8 @@ main{padding:18px 22px 60px;max-width:1100px;margin:0 auto}
 .pv .day.alta{background:#f6ead6}.pv .day.rule{box-shadow:inset 0 0 0 2px #d9b98a}.pv .day.fer small{color:var(--bad)}
 #months .grid{position:relative;grid-template-columns:repeat(7,minmax(0,1fr))}
 #months .day{aspect-ratio:auto;height:66px}#months .day.past{opacity:1;color:#b5aa9b;background:#fbf8f2}
+#months .day.hoje{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+#months .day.hoje b{background:var(--acc);color:#fff;min-width:20px;height:20px;border-radius:10px;display:flex;align-items:center;justify-content:center;margin:-1px 0 0 -2px;font-weight:700}
 #months.duas .day{height:82px}
 .estb{position:absolute;height:26px;top:28px;display:flex;align-items:center;background:var(--c);color:#fff;font-size:12px;font-weight:600;pointer-events:none;z-index:1;min-width:0;padding:0 7px;box-shadow:0 0 0 1.5px #fff}
 .estb span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1618,6 +1620,7 @@ function renderCal(){
       const dt=new Date(m.getFullYear(),m.getMonth(),d);
       const el=document.createElement('div');el.className='day';el.textContent=d;
       if(dt<hoje)el.classList.add('past');
+      if(+dt===+hoje){el.classList.add('hoje');el.innerHTML='<b>'+d+'</b>'}
       const k=iso(dt);
       if(selA&&selB&&k>=selA&&k<=selB||selA&&!selB&&k===selA)el.classList.add('sel');
       el.style.gridArea=(2+Math.floor((m.getDay()+d-1)/7))+' / '+(1+dt.getDay());
