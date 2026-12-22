@@ -34,9 +34,9 @@ begin
             case when b.source = 'reserva' then nullif(btrim(b.note), '') end,
             case when b.source = 'site' then (
               select r.guest_name from booking_requests r
-               where r.block_id = b.id
+               where r.block_id::text = b.id::text
                   or (r.cabin_id = b.cabin_id and r.start_date = b.start_date and r.end_date = b.end_date and r.status = 'confirmada')
-               order by (r.block_id = b.id) desc nulls last limit 1) end,
+               order by (r.block_id::text = b.id::text) desc nulls last limit 1) end,
             nullif(v_nomes ->> (b.cabin_id || '|' || b.start_date || '|' || b.end_date), ''),
             (select nullif(btrim(e ->> 'nome'), '')
                from closings cl,
