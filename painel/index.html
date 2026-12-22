@@ -190,7 +190,7 @@ th{font-weight:500;color:var(--mut);font-size:12px}
           <span><i style="background:var(--vrbo)"></i>Vrbo</span>
           <span><i style="background:var(--site)"></i>Site</span>
         </div>
-        <div class="hint">Cada barra é uma estadia, da entrada à saída, na cor de onde veio a reserva. Barra mais clara = estadia que já terminou. Em “Todas as cabanas”, a barra de cima é a Loom 1 e a de baixo é a Loom 2. O nome aparece quando a reserva é do site, quando você escreveu na observação ou quando está num fechamento enviado ao DRE. Para lançar datas, escolha uma cabana e clique no primeiro dia e depois no último dia da estadia (as noites ocupadas). O check-out é no dia seguinte ao último dia.</div>
+        <div class="hint">Cada barra é uma estadia, da entrada à saída, na cor de onde veio a reserva. Barra mais clara = estadia que já terminou. Em “Todas as cabanas”, a barra de cima é a Loom 1 e a de baixo é a Loom 2. O nome aparece quando a reserva é do site, quando você lançou com o nome na observação ou quando está num fechamento enviado ao DRE. Nas do Airbnb, Booking e Vrbo, use “Escrever nome” na lista abaixo. Para lançar datas, escolha uma cabana e clique no primeiro dia e depois no último dia da estadia (as noites ocupadas). O check-out é no dia seguinte ao último dia.</div>
         <div class="selbar" id="selbar" style="display:none">
           <div><label>Entrada (check-in)</label><input id="selIn" readonly></div>
           <div><label>Saída (check-out)</label><input id="selOut" readonly></div>
@@ -204,7 +204,7 @@ th{font-weight:500;color:var(--mut);font-size:12px}
         <h2>Bloqueios e reservas</h2>
         <label class="hint" style="display:flex;gap:8px;align-items:center;margin:0 0 8px;color:var(--ink)"><input type="checkbox" id="showPast" style="width:auto"> Mostrar também as datas passadas</label>
         <div class="tw"><table>
-          <thead><tr><th>Cabana</th><th>Check-in</th><th>Check-out</th><th>Origem</th><th>Obs.</th><th></th></tr></thead>
+          <thead><tr><th>Cabana</th><th>Check-in</th><th>Check-out</th><th>Origem</th><th>Hóspede / obs.</th><th></th></tr></thead>
           <tbody id="blocks"></tbody>
         </table></div>
         <div class="hint" id="blocksEmpty"></div>
@@ -1087,6 +1087,7 @@ function quemReserva(e){
   if(e.canal==='site'&&requests){const r=requests.find(q=>q.block_id===e.b.id)||requests.find(q=>q.cabin_id===e.cab&&q.start_date===e.start&&q.end_date===e.end&&q.status==='confirmada');
     if(r)return r.guest_name+' · '+r.guests+(r.guests===1?' hóspede':' hóspedes')}
   if(e.canal==='reserva')return e.b.note||'Reserva direta (lançada por você)';
+  const n=nomeEstadia(e);if(n)return n;
   if(e.canal==='airbnb')return 'Hóspede do Airbnb';
   if(e.canal==='booking')return 'Hóspede do Booking';
   if(e.canal==='vrbo')return 'Hóspede do Vrbo';
@@ -1248,6 +1249,7 @@ $('fchBuscar').onclick=()=>{
       if(e.canal==='site'&&requests){const q=requests.find(x=>x.block_id===e.b.id)||requests.find(x=>x.cabin_id===c.id&&x.start_date===e.start&&x.end_date===e.end&&x.status==='confirmada');
         if(q&&q.status==='confirmada'){nome=q.guest_name||'';valor=q.total_price!=null?Number(q.total_price):0}}
       if(e.canal==='reserva'&&e.b.note)nome=e.b.note;
+      if(!nome)nome=nomeEscrito(c.id,e.b.start_date,e.b.end_date);
       if(velho){if(velho.nome)nome=velho.nome;if(velho.valor)valor=velho.valor}
       n++;if(!nome||!valor)falta++;
       return {id:fchUid(),cab:c.id,canal:e.canal,ini:e.start,fim:e.end,nome,valor};
@@ -1627,9 +1629,27 @@ function renderCal(){
     box.appendChild(g);wrap.appendChild(box);
   }
 }
+// nomes escritos por você para reservas do Airbnb, Booking e Vrbo (essas plataformas não mandam o nome no calendário)
+const chaveNome=(cab,a,b)=>cab+'|'+a+'|'+b;
+function lerNomes(v){try{const o=JSON.parse(v||'{}');return o&&typeof o==='object'?o:{}}catch(_){return {}}}
+const nomeEscrito=(cab,a,b)=>lerNomes(settings.nomes_hospedes)[chaveNome(cab,a,b)]||'';
+async function editarNome(b){
+  const v=await askForm('Nome do hóspede · '+cabName(b.cabin_id),[
+    {info:(ORIGEM[b.source]||b.source)+', '+br(b.start_date)+' a '+br(b.end_date)+'. Só você vê este nome. Para apagar, deixe em branco.'},
+    {k:'n',label:'Nome do hóspede',type:'text',value:nomeEscrito(b.cabin_id,b.start_date,b.end_date)}],'Salvar');
+  if(!v)return;
+  const at=await sb.from('app_settings').select('value').eq('key','nomes_hospedes').maybeSingle(); // lê de novo antes de gravar, para não perder nomes escritos em outro aparelho
+  if(at.error){toast('Não foi possível salvar.');return}
+  const o=lerNomes(at.data&&at.data.value),k=chaveNome(b.cabin_id,b.start_date,b.end_date);
+  if(v.n)o[k]=v.n;else delete o[k];
+  const {error}=await sb.from('app_settings').upsert({key:'nomes_hospedes',value:JSON.stringify(o),updated_at:new Date().toISOString()},{onConflict:'key'});
+  if(error){toast('Não foi possível salvar.');return}
+  toast(v.n?'Nome salvo.':'Nome apagado.');await loadAll();
+}
 function nomeEstadia(e){ // nome do hóspede, se já estiver escrito em algum lugar (site, observação ou fechamento)
   if(e.canal==='site'){const r=(requests||[]).find(q=>q.block_id===e.b.id)||(requests||[]).find(q=>q.cabin_id===e.cab&&q.start_date===e.start&&q.end_date===e.end&&q.status==='confirmada');if(r&&r.guest_name)return r.guest_name}
   if(e.canal==='reserva'&&e.b.note)return e.b.note;
+  const n=nomeEscrito(e.cab,e.b.start_date,e.b.end_date);if(n)return n;
   const f=finReservas().find(r=>r.cab===e.cab&&r.ini===e.start&&r.fim===e.end&&r.nome);
   return f?f.nome:'';
 }
@@ -1725,8 +1745,9 @@ function renderBlocks(){
     const cells=[nome(b.cabin_id),br(b.start_date),br(b.end_date)];
     cells.forEach(t=>{const td=document.createElement('td');td.textContent=t;tr.appendChild(td)});
     const tdO=document.createElement('td');const tag=document.createElement('span');tag.className='tag '+b.source;tag.textContent=ORIGEM[b.source]||b.source;tdO.appendChild(tag);tr.appendChild(tdO);
-    const tdN=document.createElement('td');tdN.textContent=b.note||'';tr.appendChild(tdN);
+    const tdN=document.createElement('td');const ota=(b.source==='airbnb'||b.source==='booking'||b.source==='vrbo')&&!fechadoOta(b);tdN.textContent=b.note||(ota?nomeEstadia({cab:b.cabin_id,start:b.start_date,end:b.end_date,canal:b.source,b}):'');tr.appendChild(tdN);
     const tdX=document.createElement('td');
+    if(ota){const n=document.createElement('button');n.className='btn ghost';n.textContent=nomeEscrito(b.cabin_id,b.start_date,b.end_date)?'Editar nome':'Escrever nome';n.onclick=()=>editarNome(b);tdX.appendChild(n)}
     if(b.source==='manual'||b.source==='reserva'){
       const outro=b.source==='manual'?'reserva':'manual';const t=document.createElement('button');t.className='btn ghost';t.style.marginRight='6px';
       t.textContent=outro==='reserva'?'Marcar como reserva':'Marcar como bloqueio';
