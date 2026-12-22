@@ -193,7 +193,7 @@ th{font-weight:500;color:var(--mut);font-size:12px}
           <span><i style="background:var(--vrbo)"></i>Vrbo</span>
           <span><i style="background:var(--site)"></i>Site</span>
         </div>
-        <div class="hint">Cada barra é uma estadia, da entrada à saída, na cor de onde veio a reserva. Barra mais clara = estadia que já terminou. O nome aparece quando a reserva é do site, quando você lançou com o nome na observação ou quando está num fechamento enviado ao DRE. Nas do Airbnb, Booking e Vrbo, use “Escrever nome” na lista abaixo. Para lançar datas, clique no primeiro dia e depois no último dia da estadia (as noites ocupadas). O check-out é no dia seguinte ao último dia.</div>
+        <div class="hint">Cada barra é uma estadia, da entrada à saída, na cor de onde veio a reserva. Barra mais clara = estadia que já terminou. O nome aparece quando a reserva é do site, quando você lançou com o nome na observação ou quando está num fechamento enviado ao DRE. Nas do Airbnb, Booking e Vrbo, use “Nome e valor” na lista abaixo. Para lançar datas, clique no primeiro dia e depois no último dia da estadia (as noites ocupadas). O check-out é no dia seguinte ao último dia.</div>
         <div class="selbar" id="selbar" style="display:none">
           <div><label>Entrada (check-in)</label><input id="selIn" readonly></div>
           <div><label>Saída (check-out)</label><input id="selOut" readonly></div>
@@ -207,7 +207,7 @@ th{font-weight:500;color:var(--mut);font-size:12px}
         <h2>Bloqueios e reservas</h2>
         <label class="hint" style="display:flex;gap:8px;align-items:center;margin:0 0 8px;color:var(--ink)"><input type="checkbox" id="showPast" style="width:auto"> Mostrar também as datas passadas</label>
         <div class="tw"><table>
-          <thead><tr><th>Cabana</th><th>Check-in</th><th>Check-out</th><th>Origem</th><th>Hóspede / obs.</th><th></th></tr></thead>
+          <thead><tr><th>Cabana</th><th>Check-in</th><th>Check-out</th><th>Origem</th><th>Hóspede / obs.</th><th>Valor</th><th></th></tr></thead>
           <tbody id="blocks"></tbody>
         </table></div>
         <div class="hint" id="blocksEmpty"></div>
@@ -416,6 +416,11 @@ th{font-weight:500;color:var(--mut);font-size:12px}
       </div>
       <div id="gdBox">
         <div class="card">
+          <h2>Reservas do calendário</h2>
+          <div class="hint" style="margin:0 0 10px">Entram sozinhas, pela data de entrada, quando têm valor escrito no calendário (ou foram pagas pelo site). As que já estão num fechamento enviado não aparecem aqui, para não contar duas vezes.</div>
+          <div id="gdCal"></div>
+        </div>
+        <div class="card">
           <h2>Fechamentos enviados</h2>
           <div class="hint" style="margin:0 0 10px">Marque os que entram neste mês. Os do mês escolhido já vêm marcados. Fechamentos que já fazem parte do DRE fixo de outro mês não aparecem.</div>
           <div id="gdFech"></div>
@@ -523,7 +528,7 @@ async function loadAll(){
   const mt=await sb.from('message_templates').select('*');templates=mt.error?null:(mt.data||[]);
   const st=await sb.from('app_settings').select('*');settings={};(st.data||[]).forEach(x=>{settings[x.key]=x.value});
   const clq=await sb.from('closings').select('*').order('period_start');closings=clq.error?null:(clq.data||[]);
-  const drq=await sb.from('dre_reports').select('*').order('month');dreReports=drq.error?null:(drq.data||[]);
+  const drq=await sb.from('dre_reports').select('*').order('month');dreReports=drq.error?null:(drq.data||[]);finCache=null;
   const hd=await sb.from('holidays').select('*').order('day');holidays=hd.error?null:(hd.data||[]);
   const ge=await sb.from('gas_events').select('*').order('event_date').order('created_at');gasEv=ge.error?null:(ge.data||[]);
   const gl=await sb.from('glass_events').select('*').order('event_date').order('created_at');glassEv=gl.error?null:(gl.data||[]);
@@ -1255,6 +1260,7 @@ $('fchBuscar').onclick=()=>{
         if(q&&q.status==='confirmada'){nome=q.guest_name||'';valor=q.total_price!=null?Number(q.total_price):0}}
       if(e.canal==='reserva'&&e.b.note)nome=e.b.note;
       if(!nome)nome=nomeEscrito(c.id,e.b.start_date,e.b.end_date);
+      if(!valor)valor=valorEscrito(c.id,e.b.start_date,e.b.end_date);
       if(velho){if(velho.nome)nome=velho.nome;if(velho.valor)valor=velho.valor}
       n++;if(!nome||!valor)falta++;
       return {id:fchUid(),cab:c.id,canal:e.canal,ini:e.start,fim:e.end,nome,valor};
@@ -1299,7 +1305,7 @@ const DRE_CATS=["Limpezas","Comissão","Investimento","Manutenções","Luz","Gá
 const DRE_TIPO={"Limpezas":"variavel","Comissão":"variavel"};
 const MESES_UP=MESES.map(m=>m[0].toUpperCase()+m.slice(1));
 let closings=null,dreReports=null;
-const GD={month:null,incl:new Set(),revs:[],costs:[],dirty:false,vistos:new Set()};let gdSeq=1;
+const GD={month:null,cal:true,incl:new Set(),revs:[],costs:[],dirty:false,vistos:new Set()};let gdSeq=1;
 const dMoney=n=>(n<0?'-':'')+'R$ '+Math.abs(n).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const parseBRn=s=>parseFloat(String(s).replace(/\./g,'').replace(',','.'))||0;
 const mesNome=m=>{const [y,mm]=m.split('-');return MESES_UP[+mm-1]+' / '+y};
@@ -1336,8 +1342,9 @@ function gdCarregar(){
   if(closings===null||dreReports===null)return;
   const m=gdMesSel();GD.month=m;GD.dirty=false;
   const rep=dreReports.find(r=>r.month.slice(0,7)===m);
-  if(rep){const d=rep.data||{};GD.incl=new Set(d.incl||[]);GD.revs=(d.revs||[]).map(r=>({...r,id:gdSeq++}));GD.costs=(d.costs||[]).map(c=>({...c,id:gdSeq++}))}
+  if(rep){const d=rep.data||{};GD.incl=new Set(d.incl||[]);closings.forEach(c=>{if(!c.dre_month&&c.period_start.slice(0,7)===m&&(c.created_at||'')>(rep.updated_at||''))GD.incl.add(c.id)});GD.revs=(d.revs||[]).map(r=>({...r,id:gdSeq++}));GD.costs=(d.costs||[]).map(c=>({...c,id:gdSeq++}))}
   else{GD.incl=new Set(closings.filter(c=>!c.dre_month&&c.period_start.slice(0,7)===m).map(c=>c.id));GD.revs=[];GD.costs=[]}
+  GD.cal=usaAuto(rep);
   GD.vistos=new Set(closings.map(c=>c.id));
   renderGd();
 }
@@ -1349,6 +1356,10 @@ function gdCalc(){
     const t=d.tot||{};if(t.limp>0)custos.push({desc:'Limpeza + lavanderia — '+lab,cat:'Limpezas',val:Number(t.limp),auto:true});
     if(t.com>0)custos.push({desc:'Comissão do host — '+lab,cat:'Comissão',val:Number(t.com),auto:true});
     (d.ex||[]).forEach(e=>{if(e.valor>0)custos.push({desc:(e.descricao||'Custo extra')+' — '+lab,cat:'Outros',val:Number(e.valor),auto:true})})});
+  if(GD.cal){const A=autoCalendario(GD.month);
+    if(A.itens.length){const lab=A.itens.length+(A.itens.length===1?' reserva':' reservas')+' do calendário';cabsIds.forEach(i=>{porCab[i]+=A.porCab[i]||0});revLinhas.push({label:lab,v:A.porCab,auto:true});
+      if(A.limp>0)custos.push({desc:'Limpeza + lavanderia — '+lab,cat:'Limpezas',val:A.limp,auto:true});
+      if(A.com>0)custos.push({desc:'Comissão do host — '+lab,cat:'Comissão',val:A.com,auto:true})}}
   GD.revs.forEach(r=>{const v={};cabsIds.forEach(i=>{v[i]=Number((r.v||{})[i])||0;porCab[i]+=v[i]});revLinhas.push({label:r.label||'(sem período)',v})});
   GD.costs.forEach(c=>custos.push({desc:c.desc||'(sem descrição)',cat:c.cat||'Outros',val:Number(c.val)||0}));
   const receita=cabsIds.reduce((a,i)=>a+porCab[i],0),byCat={};custos.forEach(c=>{byCat[c.cat]=(byCat[c.cat]||0)+c.val});
@@ -1380,6 +1391,7 @@ function renderGd(){
   closings.forEach(c=>{if(!GD.vistos.has(c.id)){GD.vistos.add(c.id);if(!c.dre_month&&c.period_start.slice(0,7)===GD.month)GD.incl.add(c.id)}});
   const rep=dreReports.find(r=>r.month.slice(0,7)===GD.month);
   $('gdStatus').textContent=rep?(rep.status==='fixo'?'DRE fixo já criado para este mês (atualizado em '+dtbr(rep.fixed_at||rep.updated_at)+'). Criar de novo substitui o anterior.':'Rascunho salvo em '+dtbr(rep.updated_at)+'.'):'';
+  renderGdCal();
   // fechamentos
   const fl=$('gdFech');fl.textContent='';const vis=gdFechVisiveis();
   if(!vis.length)fl.appendChild(el('p','hint','Nenhum fechamento enviado ainda. Na aba Fechamentos, use "Enviar para DRE".'));
@@ -1406,13 +1418,22 @@ function renderGd(){
   if(!GD.costs.length)cs.appendChild(el('p','hint','Nenhum custo lançado à mão ainda (luz, internet, arrendamento etc.).'));
   renderGdResumo();
 }
+function renderGdCal(){
+  const b=$('gdCal'),A=autoCalendario(GD.month);b.textContent='';
+  const l=el('label','ck');l.style.cssText='display:flex;gap:8px;align-items:center;color:var(--ink);margin-bottom:10px';const i=document.createElement('input');i.type='checkbox';i.style.width='auto';i.checked=GD.cal;i.onchange=()=>{GD.cal=i.checked;GD.dirty=true;renderGdResumo()};l.append(i,el('span',null,'Somar estas reservas neste mês'));b.appendChild(l);
+  if(A.itens.length){const w=el('div','tw'),t=document.createElement('table');t.innerHTML='<thead><tr><th>Hóspede</th><th>Cabana</th><th>Entrada</th><th>Saída</th><th>Valor</th></tr></thead>';const bd=document.createElement('tbody');
+    A.itens.slice().sort((x,y)=>x.ini<y.ini?-1:1).forEach(r=>{const tr=document.createElement('tr');[r.nome||CANAL_NOME[r.canal]||'(sem nome)',cabName(r.cab),br(r.ini),br(r.fim),dMoney(r.valor)].forEach(v=>tr.appendChild(el('td',null,v)));bd.appendChild(tr)});t.appendChild(bd);w.appendChild(t);b.appendChild(w);
+    b.appendChild(el('p','hint','Total: '+dMoney(A.fat)+'. Limpeza: '+dMoney(A.limp)+' ('+A.itens.length+' × '+dMoney(Number(A.cfg.limp)||0)+'). Comissão do host: '+dMoney(A.com)+' ('+String(A.cfg.com).replace('.',',')+'% depois das limpezas).'))}
+  else b.appendChild(el('p','hint','Nenhuma reserva com valor fora dos fechamentos neste mês.'));
+  if(A.falta.length){const a=el('div','alerta');a.textContent=(A.falta.length===1?'1 reserva deste mês está sem valor: ':A.falta.length+' reservas deste mês estão sem valor: ')+A.falta.map(e=>(nomeEstadia(e)||CANAL_NOME[e.canal]||e.canal)+' ('+cabName(e.cab)+', '+br(e.start)+')').join('; ')+'. Escreva o valor na aba Calendário.';b.appendChild(a)}
+}
 function renderGdResumo(){
   const R=gdCalc(),a=$('gdAuto');a.textContent='';
   const auto=R.custos.filter(c=>c.auto);
-  if(auto.length){a.appendChild(el('p','hint','Vindos dos fechamentos incluídos:'));auto.forEach(c=>{const d=el('div','fch-line');d.appendChild(el('span',null,c.desc+' · '+c.cat));d.appendChild(el('span','neg',dMoney(c.val)));a.appendChild(d)})}
+  if(auto.length){a.appendChild(el('p','hint','Calculados sozinhos (reservas do calendário e fechamentos incluídos):'));auto.forEach(c=>{const d=el('div','fch-line');d.appendChild(el('span',null,c.desc+' · '+c.cat));d.appendChild(el('span','neg',dMoney(c.val)));a.appendChild(d)})}
   const s=$('gdSum');s.textContent='';s.appendChild(dreResumoEl(R,GD.month));
 }
-function gdDados(){return {incl:[...GD.incl],revs:GD.revs.map(({id,...r})=>r),costs:GD.costs.map(({id,...c})=>c)}}
+function gdDados(){return {cal:GD.cal,incl:[...GD.incl],revs:GD.revs.map(({id,...r})=>r),costs:GD.costs.map(({id,...c})=>c)}}
 async function gdSalvar(status){
   const R=gdCalc(),mes=GD.month+'-01',data={...gdDados(),...(status==='fixo'?{snap:R,fechamentos:gdFechVisiveis().filter(c=>GD.incl.has(c.id)).map(c=>({id:c.id,ini:c.period_start,fim:c.period_end}))}:{})};
   const rep=dreReports.find(r=>r.month.slice(0,7)===GD.month);
@@ -1511,18 +1532,37 @@ window.addEventListener('beforeunload',e=>{if(GD.dirty){e.preventDefault();e.ret
 
 /* ---------- financeiro: reservas com valor (site + fechamentos) e custos (DRE / fechamentos) ---------- */
 // O calendário diz quando e onde; o site e os fechamentos dizem quanto e quem.
+let finCache=null;
 function finReservas(){
+  if(finCache)return finCache;
   const m=new Map();
   (requests||[]).filter(r=>r.status==='confirmada'&&r.total_price!=null).forEach(r=>{
     m.set(r.cabin_id+'|'+r.start_date+'|'+r.end_date,{cab:r.cabin_id,ini:r.start_date,fim:r.end_date,nome:r.guest_name||'',valor:Number(r.total_price)||0,canal:'site',origem:'site'})});
+  // valores que você escreveu no calendário (só valem enquanto a reserva existe: cancelou, sai do financeiro)
+  cabins.forEach(c=>estadiasCanal(c.id).forEach(e=>{if(e.canal==='site')return;const v=valorEscrito(c.id,e.b.start_date,e.b.end_date);
+    if(v>0)m.set(c.id+'|'+e.start+'|'+e.end,{cab:c.id,ini:e.start,fim:e.end,nome:(e.canal==='reserva'?e.b.note:nomeEscrito(c.id,e.b.start_date,e.b.end_date))||'',valor:v,canal:e.canal,origem:'calendario'})}));
   (closings||[]).slice().sort((a,b)=>(a.created_at||'')<(b.created_at||'')?-1:1).forEach(c=>{const d=c.data||{};
     Object.entries(d.res||{}).forEach(([cab,l])=>(l||[]).forEach((r,i)=>{
       const v=Number(r.valor)||0;
+      if(r.ini&&r.fim&&!v&&m.has(cab+'|'+r.ini+'|'+r.fim))return;
       if(r.ini&&r.fim)m.set(cab+'|'+r.ini+'|'+r.fim,{cab,ini:r.ini,fim:r.fim,nome:r.nome||'',valor:v,canal:r.canal||'outro',origem:'fechamento'});
       else m.set('man|'+c.id+'|'+cab+'|'+i,{cab,ini:c.period_start,fim:null,nome:r.nome||'',valor:v,canal:'outro',origem:'fechamento'});
     }))});
-  return [...m.values()];
+  return finCache=[...m.values()];
 }
+// Reservas do mês que já têm valor e ainda não estão em nenhum fechamento enviado: entram no DRE sozinhas, com a mesma conta de limpeza e comissão do fechamento
+function autoCalendario(mes){
+  const noFech=new Set();let cfg=null;
+  (closings||[]).slice().sort((a,b)=>(a.created_at||'')<(b.created_at||'')?-1:1).forEach(c=>{const d=c.data||{};if(d.cfg)cfg=d.cfg;Object.entries(d.res||{}).forEach(([cab,l])=>(l||[]).forEach(r=>{if(r.ini&&r.fim)noFech.add(cab+'|'+r.ini+'|'+r.fim)}))});
+  cfg=cfg||fchCfg();
+  const doMes=cabins.flatMap(c=>estadiasCanal(c.id)).filter(e=>e.start.slice(0,7)===mes&&!noFech.has(e.cab+'|'+e.start+'|'+e.end)),fin=finReservas();
+  const itens=[],falta=[];
+  doMes.forEach(e=>{const r=fin.find(x=>x.cab===e.cab&&x.ini===e.start&&x.fim===e.end&&x.valor>0);if(r)itens.push(r);else falta.push(e)});
+  const porCab=Object.fromEntries(cabins.map(c=>[c.id,itens.filter(r=>r.cab===c.id).reduce((a,r)=>a+r.valor,0)]));
+  const fat=itens.reduce((a,r)=>a+r.valor,0),limp=itens.length*(Number(cfg.limp)||0),com=Math.round(Math.max(fat-limp,0)*(Number(cfg.com)||0))/100;
+  return {itens,falta,porCab,fat,limp,com,cfg};
+}
+const usaAuto=rep=>{const d=(rep&&rep.data)||{};return d.cal!=null?!!d.cal:!(d.revs||[]).length}; // rascunhos antigos com receita lançada à mão começam desligados, para não somar duas vezes
 function custosMes(mes){ // mes = 'AAAA-MM'
   const rep=(dreReports||[]).find(r=>r.month.slice(0,7)===mes);
   if(rep&&rep.status==='fixo'&&rep.data&&rep.data.snap)return {fonte:'DRE fixo',custos:rep.data.snap.custos||[]};
@@ -1531,8 +1571,9 @@ function custosMes(mes){ // mes = 'AAAA-MM'
     if(t.limp>0)custos.push({desc:'Limpeza + lavanderia — '+lab,cat:'Limpezas',val:Number(t.limp)});
     if(t.com>0)custos.push({desc:'Comissão do host — '+lab,cat:'Comissão',val:Number(t.com)});
     ((c.data||{}).ex||[]).forEach(e=>{if(e.valor>0)custos.push({desc:e.descricao||'Custo extra',cat:'Outros',val:Number(e.valor)})})});
+  if(usaAuto(rep)){const A=autoCalendario(mes);if(A.limp>0)custos.push({desc:'Limpeza + lavanderia',cat:'Limpezas',val:A.limp});if(A.com>0)custos.push({desc:'Comissão do host',cat:'Comissão',val:A.com})}
   if(rep&&rep.data)(rep.data.costs||[]).forEach(c=>custos.push({desc:c.desc||'',cat:c.cat||'Outros',val:Number(c.val)||0}));
-  return {fonte:rep?'fechamentos + rascunho do DRE':'fechamentos',custos};
+  return {fonte:rep?'calendário, fechamentos e rascunho do DRE':'calendário e fechamentos',custos};
 }
 function renderFin(box,P){
   if(closings===null&&!(requests||[]).length)return;
@@ -1542,10 +1583,10 @@ function renderFin(box,P){
   const chaves=new Set(res.filter(r=>r.valor>0).map(r=>r.cab+'|'+r.ini+'|'+r.fim));
   const semValor=cabins.flatMap(c=>estadiasCanal(c.id)).filter(e=>e.canal!=='site'&&e.start>=P.a&&e.start<P.b&&e.start<=hIso&&!chaves.has(e.cab+'|'+e.start+'|'+e.end));
   const c=el('div','card');c.appendChild(el('h2',null,'Financeiro'));
-  c.appendChild(el('p','hint','Mesmo período da ocupação acima. Faturamento pela data de entrada: reservas do site (valor pago) e das outras OTAs (valor lançado nos fechamentos enviados ao DRE).'));
+  c.appendChild(el('p','hint','Mesmo período da ocupação acima. Faturamento pela data de entrada: reservas do site (valor pago) e as outras com o valor que você escreveu no calendário ou no fechamento.'));
   if(semValor.length){const a=el('div','alerta');a.style.marginBottom='12px';
     const pc={};semValor.forEach(e=>{pc[e.canal]=(pc[e.canal]||0)+1});
-    a.textContent=semValor.length+(semValor.length===1?' reserva já iniciada no período está':' reservas já iniciadas no período estão')+' sem valor ('+Object.entries(pc).map(([k,v])=>v+' '+(CANAL_NOME[k]||k)).join(', ')+'). Faça o fechamento e envie para o DRE para o faturamento ficar completo.';c.appendChild(a)}
+    a.textContent=semValor.length+(semValor.length===1?' reserva já iniciada no período está':' reservas já iniciadas no período estão')+' sem valor ('+Object.entries(pc).map(([k,v])=>v+' '+(CANAL_NOME[k]||k)).join(', ')+'). Escreva o valor na aba Calendário para o faturamento ficar completo.';c.appendChild(a)}
   const k=el('div','kpis');
   [[money(fat),'faturamento'],[String(comValor.length),'reservas com valor'],[noites?money(fatComNoites/noites):'—','diária média (faturamento ÷ noites)'],[comValor.length?money(fat/comValor.length):'—','valor médio por reserva']]
     .forEach(([v,t])=>{const d=el('div','kpi');d.appendChild(el('b',null,v));d.appendChild(el('span',null,t));k.appendChild(d)});
@@ -1566,7 +1607,7 @@ function renderFin(box,P){
     l.appendChild(el('span',null,CANAL_NOME[cn]||(cn==='outro'?'Outros (lançados no fechamento)':cn)));l.appendChild(el('b',null,money(porCanal[cn])+' · '+pct(p)));r.appendChild(l);r.appendChild(barra(p,CANAL_COR[cn]||'#9a8b78'));pk.appendChild(r)});
   g.appendChild(pk);c.appendChild(g);
   if(mesesInteiros){const cc=el('div','est');cc.style.marginTop='12px';cc.appendChild(el('h3',null,'Custos por categoria'));
-    if(!custos.length)cc.appendChild(el('p','hint','Nenhum custo lançado neste período ainda (eles vêm dos fechamentos enviados e do Gerador de DRE).'));
+    if(!custos.length)cc.appendChild(el('p','hint','Nenhum custo lançado neste período ainda (eles vêm das reservas com valor, dos fechamentos e do Gerador de DRE).'));
     else{const bc={};custos.forEach(x=>{bc[x.cat]=(bc[x.cat]||0)+x.val});const tc=custos.reduce((a,x)=>a+x.val,0);
       Object.keys(bc).sort((a,b)=>bc[b]-bc[a]).forEach(cat=>{const p=bc[cat]/tc;const r=el('div',null);r.style.margin='8px 0';const l=el('div',null);l.style.cssText='display:flex;justify-content:space-between;font-size:14px';
         l.appendChild(el('span',null,cat+(DRE_TIPO[cat]?' (variável)':'')));l.appendChild(el('b',null,money(bc[cat])+' · '+pct(p)));r.appendChild(l);r.appendChild(barra(p,DRE_TIPO[cat]?'#c98a3d':'#7a6a58'));cc.appendChild(r)});
@@ -1586,7 +1627,7 @@ function renderFin(box,P){
     col.appendChild(st);const ml=el('span',null,MESES[M.m0.getMonth()].slice(0,3)+'/'+String(M.m0.getFullYear()).slice(2));ml.style.cssText='font-size:11px;margin-top:4px;color:'+(M.cur?'var(--ink);font-weight:600':'var(--mut)');col.appendChild(ml);row.appendChild(col)});
   ch.appendChild(row);
   const lg=el('div','leg');[['site','Site'],['airbnb','Airbnb'],['booking','Booking'],['vrbo','Vrbo'],['reserva','Direto'],['outro','Outros']].forEach(([k2,t])=>{const s=el('span',null);const i=document.createElement('i');i.style.background=CANAL_COR[k2]||'#9a8b78';s.appendChild(i);s.appendChild(document.createTextNode(t));lg.appendChild(s)});
-  ch.appendChild(lg);ch.appendChild(el('p','hint','Pela data de entrada. Meses futuros mostram só o que já tem valor (reservas do site pagas).'));
+  ch.appendChild(lg);ch.appendChild(el('p','hint','Pela data de entrada. Meses futuros mostram só as reservas que já têm valor.'));
   c.appendChild(ch);box.appendChild(c);
 }
 
@@ -1646,22 +1687,37 @@ function renderCal(){
     box.appendChild(g);wrap.appendChild(box);
   }
 }
-// nomes escritos por você para reservas do Airbnb, Booking e Vrbo (essas plataformas não mandam o nome no calendário)
+// nome e valor escritos por você em cada reserva (o Airbnb, o Booking e o Vrbo não mandam isso no calendário)
 const chaveNome=(cab,a,b)=>cab+'|'+a+'|'+b;
-function lerNomes(v){try{const o=JSON.parse(v||'{}');return o&&typeof o==='object'?o:{}}catch(_){return {}}}
-const nomeEscrito=(cab,a,b)=>lerNomes(settings.nomes_hospedes)[chaveNome(cab,a,b)]||'';
-async function editarNome(b){
-  const v=await askForm('Nome do hóspede · '+cabName(b.cabin_id),[
-    {info:(ORIGEM[b.source]||b.source)+', '+br(b.start_date)+' a '+br(b.end_date)+'. Só você vê este nome. Para apagar, deixe em branco.'},
-    {k:'n',label:'Nome do hóspede',type:'text',value:nomeEscrito(b.cabin_id,b.start_date,b.end_date)}],'Salvar');
+const lerMapa=v=>{if(lerMapa.c[v])return lerMapa.c[v];let o={};try{const j=JSON.parse(v||'{}');if(j&&typeof j==='object')o=j}catch(_){}return lerMapa.c[v]=o};lerMapa.c={};
+const nomeEscrito=(cab,a,b)=>lerMapa(settings.nomes_hospedes)[chaveNome(cab,a,b)]||'';
+const valorEscrito=(cab,a,b)=>Number(lerMapa(settings.valores_reservas)[chaveNome(cab,a,b)])||0;
+async function gravarMapa(key,mudar){ // lê de novo antes de gravar, para não perder o que foi escrito em outro aparelho
+  const at=await sb.from('app_settings').select('value').eq('key',key).maybeSingle();if(at.error)return false;
+  let o={};try{o=JSON.parse((at.data&&at.data.value)||'{}')||{}}catch(_){return false}
+  mudar(o);
+  const {error}=await sb.from('app_settings').upsert({key,value:JSON.stringify(o),updated_at:new Date().toISOString()},{onConflict:'key'});
+  return !error;
+}
+const fechamentoDe=(cab,a,b)=>(closings||[]).slice().sort((x,y)=>(x.created_at||'')<(y.created_at||'')?1:-1).find(c=>(((c.data||{}).res||{})[cab]||[]).some(r=>r.ini===a&&r.fim===b&&Number(r.valor)>0));
+async function editarNomeValor(b){
+  const k=chaveNome(b.cabin_id,b.start_date,b.end_date),direta=b.source==='reserva',fe=fechamentoDe(b.cabin_id,b.start_date,b.end_date);
+  const nomeAt=direta?(b.note||''):nomeEscrito(b.cabin_id,b.start_date,b.end_date);
+  const atual=finReservas().find(r=>r.cab===b.cabin_id&&r.ini===b.start_date&&r.fim===b.end_date),val=atual&&atual.valor?atual.valor:0;
+  const campos=[{info:(direta?'Reserva de Antonio':(ORIGEM[b.source]||b.source))+', '+br(b.start_date)+' a '+br(b.end_date)+'.'},
+    {k:'n',label:'Nome do hóspede',type:'text',value:nomeAt}];
+  if(fe)campos.push({info:'Valor: '+money(val)+'. Ele já está no fechamento de '+br(fe.period_start)+' a '+br(fe.period_end)+'. Para mudar, envie esse fechamento de novo com o valor certo.'});
+  else campos.push({k:'v',label:'Valor que entra para você (R$), já sem a taxa da plataforma',type:'money',value:val?val.toLocaleString('pt-BR',{minimumFractionDigits:2,useGrouping:false}):''});
+  campos.push({info:'O host vê só o primeiro nome. O valor só aparece aqui no painel.'});
+  const v=await askForm(cabName(b.cabin_id)+' · nome e valor',campos,'Salvar');
   if(!v)return;
-  const at=await sb.from('app_settings').select('value').eq('key','nomes_hospedes').maybeSingle(); // lê de novo antes de gravar, para não perder nomes escritos em outro aparelho
-  if(at.error){toast('Não foi possível salvar.');return}
-  const o=lerNomes(at.data&&at.data.value),k=chaveNome(b.cabin_id,b.start_date,b.end_date);
-  if(v.n)o[k]=v.n;else delete o[k];
-  const {error}=await sb.from('app_settings').upsert({key:'nomes_hospedes',value:JSON.stringify(o),updated_at:new Date().toISOString()},{onConflict:'key'});
-  if(error){toast('Não foi possível salvar.');return}
-  toast(v.n?'Nome salvo.':'Nome apagado.');await loadAll();
+  let ok=true;
+  if((v.n||'')!==nomeAt){
+    if(direta){const {error}=await sb.from('calendar_blocks').update({note:v.n}).eq('id',b.id);ok=!error}
+    else ok=await gravarMapa('nomes_hospedes',o=>{if(v.n)o[k]=v.n;else delete o[k]});
+  }
+  if(ok&&!fe&&(v.v||0)!==val)ok=await gravarMapa('valores_reservas',o=>{if(v.v)o[k]=v.v;else delete o[k]});
+  toast(ok?'Salvo.':'Não foi possível salvar. Tente de novo.');await loadAll();
 }
 function nomeEstadia(e){ // nome do hóspede, se já estiver escrito em algum lugar (site, observação ou fechamento)
   if(e.canal==='site'){const r=(requests||[]).find(q=>q.block_id===e.b.id)||(requests||[]).find(q=>q.cabin_id===e.cab&&q.start_date===e.start&&q.end_date===e.end&&q.status==='confirmada');if(r&&r.guest_name)return r.guest_name}
@@ -1748,6 +1804,8 @@ async function editarBloqueio(b){
   if(clash&&!confirm('Já existe outra reserva ou bloqueio nessas datas. Salvar mesmo assim?'))return;
   const {error}=await sb.from('calendar_blocks').update({start_date:v.a,end_date:v.b,source:v.tipo==='manual'?'manual':'reserva',note:v.note}).eq('id',b.id);
   if(error){toast('Não foi possível salvar.');return}
+  const k1=chaveNome(b.cabin_id,b.start_date,b.end_date),k2=chaveNome(b.cabin_id,v.a,v.b);
+  if(k1!==k2&&valorEscrito(b.cabin_id,b.start_date,b.end_date)&&!await gravarMapa('valores_reservas',o=>{o[k2]=o[k1];delete o[k1]}))toast('As datas mudaram, mas escreva o valor de novo.');
   toast('Datas atualizadas: '+br(v.a)+' a '+br(v.b)+'.');loadAll();
 }
 function renderBlocks(){
@@ -1763,8 +1821,9 @@ function renderBlocks(){
     cells.forEach(t=>{const td=document.createElement('td');td.textContent=t;tr.appendChild(td)});
     const tdO=document.createElement('td');const tag=document.createElement('span');tag.className='tag '+b.source;tag.textContent=ORIGEM[b.source]||b.source;tdO.appendChild(tag);tr.appendChild(tdO);
     const tdN=document.createElement('td');const ota=(b.source==='airbnb'||b.source==='booking'||b.source==='vrbo')&&!fechadoOta(b);tdN.textContent=b.note||(ota?nomeEstadia({cab:b.cabin_id,start:b.start_date,end:b.end_date,canal:b.source,b}):'');tr.appendChild(tdN);
+    const fv=(ota||b.source==='reserva'||b.source==='site')?finReservas().find(r=>r.cab===b.cabin_id&&r.ini===b.start_date&&r.fim===b.end_date&&r.valor>0):null;const tdV=el('td',null,fv?money(fv.valor):'');tdV.style.whiteSpace='nowrap';tr.appendChild(tdV);
     const tdX=document.createElement('td');
-    if(ota){const n=document.createElement('button');n.className='btn ghost';n.textContent=nomeEscrito(b.cabin_id,b.start_date,b.end_date)?'Editar nome':'Escrever nome';n.onclick=()=>editarNome(b);tdX.appendChild(n)}
+    if(ota||b.source==='reserva'){const n=document.createElement('button');n.className='btn ghost';n.style.marginRight='6px';n.textContent='Nome e valor';n.onclick=()=>editarNomeValor(b);tdX.appendChild(n)}
     if(b.source==='manual'||b.source==='reserva'){
       const outro=b.source==='manual'?'reserva':'manual';const t=document.createElement('button');t.className='btn ghost';t.style.marginRight='6px';
       t.textContent=outro==='reserva'?'Marcar como reserva':'Marcar como bloqueio';
