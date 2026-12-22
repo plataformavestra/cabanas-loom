@@ -55,7 +55,7 @@ main{padding:18px 22px 60px;max-width:1100px;margin:0 auto}
 .escolha{display:grid;gap:10px;margin-top:14px}
 .escolha .btn{padding:14px 16px;font-size:16px}
 #months .grid{position:relative;grid-template-columns:repeat(7,minmax(0,1fr))}
-#months .day{aspect-ratio:auto;height:66px}#months .day.past{opacity:1;color:#b5aa9b;background:#fbf8f2}
+#months .day{aspect-ratio:auto;height:66px}#months .day.past{opacity:1;cursor:default;color:#b5aa9b;background:#fbf8f2}
 #months .day.hoje{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
 #months .day.hoje b{background:var(--acc);color:#fff;min-width:20px;height:20px;border-radius:10px;display:flex;align-items:center;justify-content:center;margin:-1px 0 0 -2px;font-weight:700}
 .estb{position:absolute;height:26px;top:28px;display:flex;align-items:center;background:var(--c);color:#fff;font-size:12px;font-weight:600;pointer-events:none;z-index:1;min-width:0;padding:0 7px;box-shadow:0 0 0 1.5px #fff}
@@ -507,6 +507,8 @@ async function start(){
   $('who').textContent=session.user.email;
   await loadAll();
 }
+// Noite avulsa que a plataforma fechou porque ninguém reservou a tempo: depois que a data passa, é só um dia livre que não vendeu (não é bloqueio nem ocupação)
+const noiteVencida=b=>fechadoOta(b)&&b.end_date<=iso(new Date())&&diasEntre(b.start_date,b.end_date)<=1;
 async function loadAll(){
   const [c,b,r,so,fe]=await Promise.all([
     sb.from('cabins').select('*').order('id'),
@@ -515,7 +517,7 @@ async function loadAll(){
     sb.from('ical_sources').select('*').order('cabin_id'),
     sb.from('ical_feeds').select('*').order('cabin_id')]);
   if(c.error||b.error||r.error){toast('Erro ao carregar dados.');return}
-  cabins=c.data;blocks=b.data;rules=r.data;sources=so.data||[];feeds=fe.data||[];
+  cabins=c.data;blocks=b.data.filter(x=>!noiteVencida(x));rules=r.data;sources=so.data||[];feeds=fe.data||[];
   const rq=await sb.from('booking_requests').select('*').order('created_at',{ascending:false}).limit(200);
   requests=rq.error?null:(rq.data||[]);
   const mt=await sb.from('message_templates').select('*');templates=mt.error?null:(mt.data||[]);
@@ -1637,7 +1639,7 @@ function renderCal(){
       if(selA&&selB&&k>=selA&&k<=selB||selA&&!selB&&k===selA)el.classList.add('sel');
       el.style.gridArea=(2+Math.floor((m.getDay()+d-1)/7))+' / '+(1+dt.getDay());
       const tip=dicaDia(k);if(tip)el.title=tip;
-      el.onclick=()=>pick(k);
+      if(dt>=hoje)el.onclick=()=>pick(k);
       g.appendChild(el);
     }
     barrasMes(g,m,last);

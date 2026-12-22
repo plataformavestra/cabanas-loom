@@ -127,7 +127,7 @@ function detalhe(){
   const f=cabinFilter(),l=[];
   cabins.filter(c=>f==='all'||c.id===f).forEach(c=>estadiasCal(c.id).filter(e=>e.start<=diaSel&&diaSel<=e.end).sort((a,b)=>a.start<b.start?-1:1).forEach(e=>
     l.push(c.nome+': '+e.det+' · entrada '+br(e.start)+' · saída '+br(e.end))));
-  d.textContent=br(diaSel)+'\n'+(l.length?l.join('\n'):'Livre');
+  d.textContent=br(diaSel)+'\n'+(l.length?l.join('\n'):diaSel<iso(new Date())?'Sem reserva':'Livre');
 }
 function render(){
   const wrap=$('months');wrap.innerHTML='';const sem=cabinFilter()==='all';
@@ -167,7 +167,7 @@ async function carregar(){
     if(!q.ok)throw 0;r=await q.json()}
   catch(_){aviso(pronto?'Sem conexão agora. O calendário abaixo pode estar desatualizado.':'Não foi possível carregar o calendário. Confira a internet e tente de novo.');return}
   if(!r){aviso('Este link não vale mais. Peça o link novo para o Felipe.');$('cal').classList.add('hide');pronto=false;return}
-  const f=$('cab').value;cabins=r.cabanas;datas=r.datas;
+  const f=$('cab').value;cabins=r.cabanas;datas=r.datas.filter(b=>!(b.fechado&&b.src!=='manual'&&b.fim<=iso(new Date())&&iso(addDays(fromIso(b.ini),1))>=b.fim)); // noite avulsa que venceu sem reserva = dia livre que não vendeu
   $('cab').textContent='';[['all','Escolha a cabana…'],...cabins.map(c=>[c.id,c.nome])].forEach(([v,n])=>{const o=el('option',null,n);o.value=v;$('cab').appendChild(o)});
   $('cab').value=f&&cabins.some(c=>c.id===f)?f:'all';
   const h=new Date();$('atual').textContent='Atualizado em '+br(iso(h))+' às '+p2(h.getHours())+':'+p2(h.getMinutes())+'.';
