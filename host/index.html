@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Calendário · Cabanas Loom</title>
+<style>
+:root{--bg:#f4efe6;--card:#fffdf8;--ink:#2a2118;--mut:#7a6a58;--line:#e2d8c8;--acc:#8a5a2b;
+--manual:#c98a3d;--reserva:#7a4fa0;--airbnb:#d9534f;--booking:#2f6fb3;--site:#3f7d4e;--vrbo:#1b3a8c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+h1,h3{font-family:Georgia,'Times New Roman',serif;font-weight:500;margin:0}
+main{max-width:1100px;margin:0 auto;padding:18px 16px 40px}
+h1{font-size:22px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+button,select{font:inherit;padding:9px 13px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--acc);cursor:pointer}
+select{color:var(--ink)}
+.months{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.mon h3{font-size:17px;margin-bottom:6px}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.dow{font-size:11px;color:var(--mut);text-align:center;padding:2px 0}
+.day{border:1px solid var(--line);border-radius:6px;background:#fff;display:flex;align-items:flex-start;padding:3px 5px;font-size:12px;position:relative;user-select:none}
+#months .grid{position:relative;grid-template-columns:repeat(7,minmax(0,1fr))}
+#months .day{aspect-ratio:auto;height:66px}#months .day.past{opacity:1;color:#b5aa9b;background:#fbf8f2}
+#months .day.hoje{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+#months .day.hoje b{background:var(--acc);color:#fff;min-width:20px;height:20px;border-radius:10px;display:flex;align-items:center;justify-content:center;margin:-1px 0 0 -2px;font-weight:700}
+#months.duas .day{height:82px}
+.estb{position:absolute;height:26px;top:28px;display:flex;align-items:center;background:var(--c);color:#fff;font-size:12px;font-weight:600;pointer-events:none;z-index:1;min-width:0;padding:0 7px;box-shadow:0 0 0 1.5px #fff}
+.estb span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.estb.ini{border-top-left-radius:13px;border-bottom-left-radius:13px;padding-left:10px}.estb.fim{border-top-right-radius:13px;border-bottom-right-radius:13px;padding-right:10px}
+.estb.foi{background:color-mix(in srgb,var(--c) 32%,#fff);color:color-mix(in srgb,var(--c) 70%,#000)}
+#months.duas .estb{height:23px;top:24px;font-size:11px}#months.duas .estb.l1{top:52px}
+.leg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin:8px 0}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.hint{font-size:13px;color:var(--mut)}
+#det{position:sticky;top:6px;z-index:3;min-height:62px;margin-bottom:14px;border:1px solid var(--line);padding:10px 12px;border-radius:8px;background:#f6efe2;font-size:14px;white-space:pre-line}
+.hide{display:none}
+@media(max-width:720px){.months{grid-template-columns:1fr}main{padding:12px 8px 32px}.bar select{width:100%}.bar button{flex:1}.card{padding:12px 10px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Cabanas Loom · Calendário</h1>
+  <div class="card">
+    <div id="msg" class="hint">Carregando…</div>
+    <div id="cal" class="hide">
+      <div class="bar">
+        <select id="cab" aria-label="Cabana"></select>
+        <button id="prev">‹ Anterior</button>
+        <button id="today">Hoje</button>
+        <button id="next">Próximo ›</button>
+      </div>
+      <div id="det"></div>
+      <div class="months" id="months"></div>
+      <div class="leg">
+        <span><i style="background:var(--reserva)"></i>Reservas de Antonio</span>
+        <span><i style="background:var(--manual)"></i>Bloqueio (sem hóspede)</span>
+        <span><i style="background:var(--airbnb)"></i>Airbnb</span>
+        <span><i style="background:var(--booking)"></i>Booking</span>
+        <span><i style="background:var(--vrbo)"></i>Vrbo</span>
+        <span><i style="background:var(--site)"></i>Site</span>
+      </div>
+      <div class="hint" id="dica"></div>
+      <div class="hint" id="atual"></div>
+    </div>
+  </div>
+</main>
+<script>
+// Página só de leitura: recebe apenas cabanas, datas, origem e primeiro nome (função calendario_host no banco).
+const SB_URL='https://voveeogibxytqladwiqr.supabase.co';
+const SB_KEY='sb_publishable_NmufNWN4WlGBLfXi9eJ0UA_7IKtpy5X';
+const $=id=>document.getElementById(id);
+const MESES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+const CANAL_NOME={site:'Site',airbnb:'Airbnb',booking:'Booking',vrbo:'Vrbo',reserva:'Antonio'};
+const CANAL_COR={site:'var(--site)',airbnb:'var(--airbnb)',booking:'var(--booking)',vrbo:'var(--vrbo)',reserva:'var(--reserva)'};
+const CANAL_PRIO=['site','reserva','booking','vrbo','airbnb'];
+const p2=n=>String(n).padStart(2,'0');
+const iso=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
+const fromIso=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const br=s=>{const [y,m,d]=s.split('-');return d+'/'+m+'/'+y};
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
+let cabins=[],datas=[],view=new Date(),diaSel=null;view=new Date(view.getFullYear(),view.getMonth(),1);
+const cabinFilter=()=>$('cab').value;
+function estadiasCal(cab){ // uma barra por estadia, unindo a mesma estadia vinda de canais diferentes
+  const out=[],l=datas.filter(b=>b.cab===cab&&!b.fechado).sort((a,b)=>a.ini<b.ini?-1:a.ini>b.ini?1:CANAL_PRIO.indexOf(a.src)-CANAL_PRIO.indexOf(b.src));
+  l.forEach(b=>{const u=out[out.length-1];
+    if(u&&b.ini<u.end){if(b.fim>u.end)u.end=b.fim;
+      if(CANAL_PRIO.indexOf(b.src)<CANAL_PRIO.indexOf(u.canal)){u.canal=b.src;u.nome=b.nome||u.nome}else if(!u.nome)u.nome=b.nome}
+    else out.push({start:b.ini,end:b.fim,canal:b.src,nome:b.nome})});
+  out.forEach(e=>{e.cor=CANAL_COR[e.canal]||'#9a8b78';e.txt=e.nome||CANAL_NOME[e.canal]||e.canal;e.det=e.nome?e.nome+' ('+(CANAL_NOME[e.canal]||e.canal)+')':e.txt});
+  const livre=k=>!out.some(e=>e.start<=k&&k<e.end);
+  datas.filter(b=>b.cab===cab&&b.fechado).forEach(b=>{let ini=null;const novos=[];
+    for(let k=b.ini;k<=b.fim;k=iso(addDays(fromIso(k),1))){const ok=k<b.fim&&livre(k);
+      if(ok&&!ini)ini=k;
+      if(!ok&&ini){novos.push({start:ini,end:k,cor:'var(--manual)',txt:'Bloqueio',det:'Bloqueio (sem hóspede)'});ini=null}}
+    out.push(...novos)});
+  return out;
+}
+function barrasMes(g,m,last){ // desenha as barras por cima dos dias, quebrando a cada semana
+  const f=cabinFilter(),cs=cabins.filter(c=>f==='all'||c.id===f),y=m.getFullYear(),mm=m.getMonth(),off=m.getDay(),hojeIso=iso(new Date());
+  const A=iso(new Date(y,mm,1)),B=iso(new Date(y,mm,last)),GAP=3,INI=.10,FIM=.13; // começa logo no início do dia de entrada e termina logo no início do dia de saída
+  cs.forEach((c,li)=>estadiasCal(c.id).forEach(e=>{
+    if(e.end<A||e.start>B)return;
+    const d1=e.start<A?1:fromIso(e.start).getDate(),d2=e.end>B?last:fromIso(e.end).getDate();
+    for(let r=Math.floor((off+d1-1)/7);r<=Math.floor((off+d2-1)/7);r++){
+      const a=Math.max(d1,r*7-off+1),b=Math.min(d2,r*7-off+7),n=b-a+1,ini=a===d1&&e.start>=A,fim=b===d2&&e.end<=B;
+      const p=el('div','estb l'+li+(ini?' ini':'')+(fim?' fim':'')+(e.end<=hojeIso?' foi':''));
+      const cel='((100% - '+(n-1)*GAP+'px) / '+n+')';
+      p.style.cssText='grid-area:'+(r+2)+' / '+((off+a-1)%7+1)+' / auto / span '+n+';left:'+(ini?'calc('+cel+' * '+INI+')':'0')+';right:'+(fim?'calc('+cel+' * '+(1-FIM)+')':'0')+';--c:'+e.cor;
+      if(!(fim&&!ini&&n===1))p.appendChild(el('span',null,(ini||n>1)?e.txt:''));
+      if(fim&&!ini&&n===1)p.style.padding='0';
+      g.appendChild(p);
+    }}));
+}
+function detalhe(){
+  const d=$('det');if(!diaSel){d.textContent='Toque em um dia para ver os detalhes.';return}
+  const f=cabinFilter(),l=[];
+  cabins.filter(c=>f==='all'||c.id===f).forEach(c=>estadiasCal(c.id).filter(e=>e.start<=diaSel&&diaSel<=e.end).sort((a,b)=>a.start<b.start?-1:1).forEach(e=>
+    l.push(c.nome+': '+e.det+' · entrada '+br(e.start)+' · saída '+br(e.end))));
+  d.textContent=br(diaSel)+'\n'+(l.length?l.join('\n'):'Livre');
+}
+function render(){
+  const wrap=$('months');wrap.innerHTML='';wrap.classList.toggle('duas',cabinFilter()==='all');
+  $('dica').textContent=(cabinFilter()==='all'&&cabins.length===2?'Barra de cima: '+cabins[0].nome+'. Barra de baixo: '+cabins[1].nome+'. ':'')+'Barra mais clara: estadia que já terminou.';
+  const hoje=iso(new Date());
+  for(let i=0;i<2;i++){
+    const m=new Date(view.getFullYear(),view.getMonth()+i,1),box=el('div','mon');
+    box.appendChild(el('h3',null,MESES[m.getMonth()][0].toUpperCase()+MESES[m.getMonth()].slice(1)+' de '+m.getFullYear()));
+    const g=el('div','grid');['D','S','T','Q','Q','S','S'].forEach(x=>g.appendChild(el('div','dow',x)));
+    const last=new Date(m.getFullYear(),m.getMonth()+1,0).getDate();
+    for(let d=1;d<=last;d++){
+      const dt=new Date(m.getFullYear(),m.getMonth(),d),k=iso(dt),c=el('div','day');
+      c.appendChild(el(k===hoje?'b':'span',null,d));
+      if(k<hoje)c.classList.add('past');if(k===hoje)c.classList.add('hoje');if(k===diaSel)c.style.outline='2px solid var(--acc)';
+      c.style.gridArea=(2+Math.floor((m.getDay()+d-1)/7))+' / '+(1+dt.getDay());
+      c.onclick=()=>{diaSel=diaSel===k?null:k;render()};
+      g.appendChild(c);
+    }
+    barrasMes(g,m,last);box.appendChild(g);wrap.appendChild(box);
+  }
+  detalhe();
+}
+function aviso(t){$('msg').textContent=t;$('msg').classList.remove('hide')}
+let pronto=false;
+async function carregar(){
+  const t=location.hash.slice(1);
+  if(!t){aviso('Link incompleto. Peça o link de novo para o Felipe.');$('cal').classList.add('hide');return}
+  let r;
+  try{const q=await fetch(SB_URL+'/rest/v1/rpc/calendario_host',{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify({p_token:t}),cache:'no-store'});
+    if(!q.ok)throw 0;r=await q.json()}
+  catch(_){aviso(pronto?'Sem conexão agora. O calendário abaixo pode estar desatualizado.':'Não foi possível carregar o calendário. Confira a internet e tente de novo.');return}
+  if(!r){aviso('Este link não vale mais. Peça o link novo para o Felipe.');$('cal').classList.add('hide');pronto=false;return}
+  const f=$('cab').value;cabins=r.cabanas;datas=r.datas;
+  $('cab').textContent='';[['all','Todas as cabanas'],...cabins.map(c=>[c.id,c.nome])].forEach(([v,n])=>{const o=el('option',null,n);o.value=v;$('cab').appendChild(o)});
+  $('cab').value=f&&cabins.some(c=>c.id===f)?f:'all';
+  const h=new Date();$('atual').textContent='Atualizado em '+br(iso(h))+' às '+p2(h.getHours())+':'+p2(h.getMinutes())+'.';
+  $('msg').classList.add('hide');$('cal').classList.remove('hide');pronto=true;render();
+}
+const mover=n=>{view=new Date(view.getFullYear(),view.getMonth()+n,1);render()};
+$('prev').onclick=()=>mover(-1);$('next').onclick=()=>mover(1);
+$('today').onclick=()=>{const n=new Date();view=new Date(n.getFullYear(),n.getMonth(),1);render()};
+$('cab').onchange=render;
+window.addEventListener('hashchange',carregar);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)carregar()});
+setInterval(()=>{if(!document.hidden)carregar()},120000);
+carregar();
+</script>
+</body>
+</html>
