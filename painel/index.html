@@ -416,30 +416,31 @@ th{font-weight:500;color:var(--mut);font-size:12px}
       </div>
       <div id="gdBox">
         <div class="card">
-          <h2>Reservas do calendário</h2>
-          <div class="hint" style="margin:0 0 10px">Entram sozinhas, pela data de entrada, quando têm valor escrito no calendário (ou foram pagas pelo site). As que já estão num fechamento enviado não aparecem aqui, para não contar duas vezes.</div>
+          <h2 id="gdCalT">Reservas do mês</h2>
+          <div class="hint" id="gdCalH" style="margin:0 0 10px">Entram sozinhas, pela data de entrada, quando têm valor escrito no calendário (ou foram pagas pelo site). As que já estão num fechamento enviado não aparecem aqui, para não contar duas vezes.</div>
           <div id="gdCal"></div>
         </div>
         <div class="card">
-          <h2>Fechamentos enviados</h2>
-          <div class="hint" style="margin:0 0 10px">Marque os que entram neste mês. Os do mês escolhido já vêm marcados. Fechamentos que já fazem parte do DRE fixo de outro mês não aparecem.</div>
+          <h2 id="gdFechT">Custos extras dos fechamentos</h2>
+          <div class="hint" id="gdFechH" style="margin:0 0 10px">Marque os que entram neste mês. Os do mês escolhido já vêm marcados. Fechamentos que já fazem parte do DRE fixo de outro mês não aparecem.</div>
           <div id="gdFech"></div>
         </div>
-        <div class="card">
+        <div class="card" id="gdPdfCard">
           <h2>Upload de fechamento em PDF (antigos)</h2>
           <div class="hint" style="margin:0 0 10px">Para fechamentos gerados antes do painel: o PDF é lido e os valores entram nas tabelas abaixo.</div>
           <label class="btn ghost" style="display:inline-block;cursor:pointer">Escolher arquivo PDF<input type="file" id="gdFile" accept="application/pdf" style="display:none"></label>
           <p class="hint" id="gdParse"></p>
         </div>
         <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0">Outras receitas</h2><button class="btn ghost" id="gdAddRev" type="button">+ Adicionar período manualmente</button></div>
-          <div id="gdRevs"></div>
-        </div>
-        <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0">Custos e despesas do mês</h2><button class="btn ghost" id="gdAddCost" type="button">+ Adicionar custo</button></div>
           <div id="gdAuto"></div>
           <p class="hint" style="margin:12px 0 6px">Lançados por você (custos fixos e outros):</p>
           <div id="gdCosts"></div>
+        </div>
+        <div class="card" id="gdRevCard">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0">Outras receitas</h2><button class="btn ghost" id="gdAddRev" type="button">+ Adicionar período manualmente</button></div>
+          <div class="hint" id="gdRevH" style="margin:0 0 10px"></div>
+          <div id="gdRevs"></div>
         </div>
         <div id="gdSum" style="margin-bottom:16px"></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end">
@@ -1308,7 +1309,7 @@ const DRE_CATS=["Limpezas","Comissão","Investimento","Manutenções","Luz","Gá
 const DRE_TIPO={"Limpezas":"variavel","Comissão":"variavel"};
 const MESES_UP=MESES.map(m=>m[0].toUpperCase()+m.slice(1));
 let closings=null,dreReports=null;
-const GD={month:null,cal:true,incl:new Set(),revs:[],costs:[],dirty:false,vistos:new Set()};let gdSeq=1;
+const GD={month:null,cal:true,resOn:new Set(),exOff:new Set(),exCat:{},incl:new Set(),revs:[],costs:[],dirty:false,vistos:new Set()};let gdSeq=1;
 const dMoney=n=>(n<0?'-':'')+'R$ '+Math.abs(n).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const parseBRn=s=>parseFloat(String(s).replace(/\./g,'').replace(',','.'))||0;
 const mesNome=m=>{const [y,mm]=m.split('-');return MESES_UP[+mm-1]+' / '+y};
@@ -1347,19 +1348,61 @@ function gdCarregar(){
   const rep=dreReports.find(r=>r.month.slice(0,7)===m);
   if(rep){const d=rep.data||{};GD.incl=new Set(d.incl||[]);closings.forEach(c=>{if(!c.dre_month&&c.period_start.slice(0,7)===m&&(c.created_at||'')>(rep.updated_at||''))GD.incl.add(c.id)});GD.revs=(d.revs||[]).map(r=>({...r,id:gdSeq++}));GD.costs=(d.costs||[]).map(c=>({...c,id:gdSeq++}))}
   else{GD.incl=new Set(closings.filter(c=>!c.dre_month&&c.period_start.slice(0,7)===m).map(c=>c.id));GD.revs=[];GD.costs=[]}
-  GD.cal=usaAuto(rep);
+  GD.cal=usaAuto(rep);const dd=(rep&&rep.data)||{};GD.resOn=new Set(dd.resOn||[]);GD.exOff=new Set(dd.exOff||[]);GD.exCat={...(dd.exCat||{})};
   GD.vistos=new Set(closings.map(c=>c.id));
   renderGd();
 }
-function gdFechVisiveis(){const m=GD.month;return closings.filter(c=>(!c.dre_month||c.dre_month.slice(0,7)===m)).sort((a,b)=>a.period_start<b.period_start?-1:1)}
+function gdFechVisiveis(){const m=GD.month;return closings.filter(c=>c.dre_month?c.dre_month.slice(0,7)===m:(regraNova(m)||c.period_start.slice(0,7)<DRE_NOVA)).sort((a,b)=>a.period_start<b.period_start?-1:1)}
+/* --- regra nova (de dezembro de 2026 em diante): reservas vêm do calendário; dos fechamentos só vêm os custos extras --- */
+const DRE_NOVA='2026-12',regraNova=m=>m>=DRE_NOVA;
+const chExtra=(c,e,i)=>c.id+'|'+i+'|'+(e.descricao||'')+'|'+(Number(e.valor)||0);
+function catExtra(t){t=String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  if(/\bgas\b|botija/.test(t))return 'Gás';if(/manuten|consert|reparo/.test(t))return 'Manutenções';if(/internet|wi-?fi/.test(t))return 'Internet';if(/\bluz\b|energia|celesc/.test(t))return 'Luz';
+  if(/faxina|limpeza|lavanderia/.test(t)&&!/produto/.test(t))return 'Limpezas';return 'Outros'}
+function dreReservas(mes){ // tudo o que pode virar receita do mês
+  const ord=(closings||[]).slice().sort((a,b)=>(a.created_at||'')<(b.created_at||'')?-1:1),cfgDe={},antigo={};let cfg=null;
+  ord.forEach(c=>{const d=c.data||{};if(d.cfg)cfg=d.cfg;Object.entries(d.res||{}).forEach(([cab,l])=>(l||[]).forEach(r=>{if(!r.ini||!r.fim)return;const k=cab+'|'+r.ini+'|'+r.fim;if(d.cfg)cfgDe[k]=d.cfg;if(c.period_start.slice(0,7)<DRE_NOVA)antigo[k]=c}))});
+  cfg=cfg||fchCfg();
+  const conta=(r,g)=>{g=g||cfg;const liq=jaLiquida(r),limp=liq?0:Number(g.limp)||0,com=liq?0:Math.max(r.valor-limp,0)*(Number(g.com)||0)/100;return {...r,limp,com}};
+  const est=cabins.flatMap(c=>estadiasCanal(c.id)),fin=finReservas(),itens=[],falta=[],opc=[],noCal=new Set(est.map(e=>e.cab+'|'+e.start+'|'+e.end));
+  est.filter(e=>e.start.slice(0,7)===mes).forEach(e=>{const k=e.cab+'|'+e.start+'|'+e.end,f=fin.find(x=>x.cab===e.cab&&x.ini===e.start&&x.fim===e.end&&x.valor>0);
+    if(!f){falta.push(e);return}
+    const x=conta({k,cab:e.cab,ini:e.start,fim:e.end,nome:f.nome||nomeEstadia(e)||'',valor:f.valor,canal:e.canal},cfgDe[k]);
+    if(antigo[k])opc.push({...x,motivo:'já entrou no fechamento de '+br(antigo[k].period_start)+' a '+br(antigo[k].period_end)+', contado no mês anterior'});else itens.push(x)});
+  const vistos=new Set();
+  ord.slice().reverse().filter(c=>c.period_start.slice(0,7)>=DRE_NOVA).forEach(c=>{const d=c.data||{};Object.entries(d.res||{}).forEach(([cab,l])=>(l||[]).forEach((r,i)=>{
+    const v=Number(r.valor)||0,dat=r.ini&&r.fim,k=dat?cab+'|'+r.ini+'|'+r.fim:'man|'+c.id+'|'+cab+'|'+i+'|'+(r.nome||'')+'|'+v;
+    if(!v||(dat&&noCal.has(k))||vistos.has(k)||(dat?r.ini:c.period_start).slice(0,7)!==mes)return;vistos.add(k);
+    const bate=dat?est.find(e=>e.cab===cab&&e.start<r.fim&&e.end>r.ini):null;
+    opc.push(conta({k,cab,ini:r.ini||null,fim:r.fim||null,nome:r.nome||'',valor:v,canal:r.canal||'outro',motivo:'fora do calendário (fechamento de '+br(c.period_start)+' a '+br(c.period_end)+')'+(bate?'. Cuidado: o calendário já tem '+(nomeEstadia(bate)||'uma reserva')+' de '+br(bate.start)+' a '+br(bate.end)+', pode ser a mesma':'')},d.cfg))}))});
+  itens.sort((a,b)=>a.ini<b.ini?-1:a.ini>b.ini?1:0);
+  return {itens,falta,opc,cfg};
+}
+function dreNovo(mes,st){ // st: resOn, incl, exOff, exCat
+  const Q=dreReservas(mes),soma=Q.itens.concat(Q.opc.filter(x=>st.resOn.has(x.k))),custos=[],cent=n=>Math.round(n*100)/100;
+  const porCab=Object.fromEntries(cabins.map(c=>[c.id,soma.filter(x=>x.cab===c.id).reduce((a,x)=>a+x.valor,0)]));
+  const cd=soma.filter(x=>!jaLiquida(x)),limp=cent(cd.reduce((a,x)=>a+x.limp,0)),com=cent(cd.reduce((a,x)=>a+x.com,0)),q=cd.length+(cd.length===1?' reserva':' reservas');
+  if(limp>0)custos.push({desc:'Limpeza + lavanderia de '+q,cat:'Limpezas',val:limp,auto:true});
+  if(com>0)custos.push({desc:'Comissão do host de '+q,cat:'Comissão',val:com,auto:true});
+  (closings||[]).filter(c=>st.incl.has(c.id)&&(!c.dre_month||c.dre_month.slice(0,7)===mes)).forEach(c=>((c.data||{}).ex||[]).forEach((e,i)=>{const k=chExtra(c,e,i);
+    if(Number(e.valor)>0&&!st.exOff.has(k))custos.push({desc:(e.descricao||'Custo extra')+' (fechamento de '+br(c.period_start)+' a '+br(c.period_end)+')',cat:st.exCat[k]||catExtra(e.descricao),val:Number(e.valor),auto:true})}));
+  return {...Q,soma,porCab,custos,limpT:limp,comT:com};
+}
+function estadoDre(mes){ // escolhas salvas no rascunho; sem rascunho, o padrão do mês
+  const rep=(dreReports||[]).find(r=>r.month.slice(0,7)===mes),d=(rep&&rep.data)||{};
+  const incl=new Set(d.incl||[]);(closings||[]).forEach(c=>{if(!c.dre_month&&c.period_start.slice(0,7)===mes&&(!rep||(c.created_at||'')>(rep.updated_at||'')))incl.add(c.id)});
+  return {resOn:new Set(d.resOn||[]),exOff:new Set(d.exOff||[]),exCat:d.exCat||{},incl};
+}
 function gdCalc(){
-  const cabsIds=cabins.map(c=>c.id),porCab=Object.fromEntries(cabsIds.map(i=>[i,0])),revLinhas=[],custos=[];
-  gdFechVisiveis().filter(c=>GD.incl.has(c.id)).forEach(c=>{const d=c.data||{},lab=br(c.period_start)+' a '+br(c.period_end),v={};
+  const cabsIds=cabins.map(c=>c.id),porCab=Object.fromEntries(cabsIds.map(i=>[i,0])),revLinhas=[],custos=[];let reservas=null;
+  if(regraNova(GD.month)){const N=dreNovo(GD.month,GD);reservas=N.soma.map(x=>({nome:x.nome,cab:x.cab,ini:x.ini,fim:x.fim,canal:x.canal,valor:x.valor,limp:x.limp,com:x.com}));
+    cabsIds.forEach(i=>{porCab[i]+=N.porCab[i]||0});custos.push(...N.custos)}
+  else gdFechVisiveis().filter(c=>GD.incl.has(c.id)).forEach(c=>{const d=c.data||{},lab=br(c.period_start)+' a '+br(c.period_end),v={};
     cabsIds.forEach(i=>{const x=((d.tot||{}).porCab||{})[i];v[i]=x?Number(x.v)||0:0;porCab[i]+=v[i]});revLinhas.push({label:'Fechamento '+lab,v,auto:true});
     const t=d.tot||{};if(t.limp>0)custos.push({desc:'Limpeza + lavanderia — '+lab,cat:'Limpezas',val:Number(t.limp),auto:true});
     if(t.com>0)custos.push({desc:'Comissão do host — '+lab,cat:'Comissão',val:Number(t.com),auto:true});
     (d.ex||[]).forEach(e=>{if(e.valor>0)custos.push({desc:(e.descricao||'Custo extra')+' — '+lab,cat:'Outros',val:Number(e.valor),auto:true})})});
-  if(GD.cal){const A=autoCalendario(GD.month);
+  if(GD.cal&&!regraNova(GD.month)){const A=autoCalendario(GD.month);
     if(A.itens.length){const lab=A.itens.length+(A.itens.length===1?' reserva':' reservas')+' do calendário';cabsIds.forEach(i=>{porCab[i]+=A.porCab[i]||0});revLinhas.push({label:lab,v:A.porCab,auto:true});
       if(A.limp>0)custos.push({desc:'Limpeza + lavanderia — '+lab,cat:'Limpezas',val:A.limp,auto:true});
       if(A.com>0)custos.push({desc:'Comissão do host — '+lab,cat:'Comissão',val:A.com,auto:true})}}
@@ -1368,7 +1411,7 @@ function gdCalc(){
   const receita=cabsIds.reduce((a,i)=>a+porCab[i],0),byCat={};custos.forEach(c=>{byCat[c.cat]=(byCat[c.cat]||0)+c.val});
   const varCats=DRE_CATS.filter(c=>DRE_TIPO[c]&&byCat[c]),fixCats=DRE_CATS.filter(c=>!DRE_TIPO[c]&&byCat[c]).concat(Object.keys(byCat).filter(c=>!DRE_CATS.includes(c)));
   const tVar=varCats.reduce((a,c)=>a+byCat[c],0),tFix=fixCats.reduce((a,c)=>a+byCat[c],0),mc=receita-tVar,lucro=mc-tFix;
-  return {cabNomes:Object.fromEntries(cabins.map(c=>[c.id,c.name])),porCab,receita,revLinhas,custos,byCat,varCats,fixCats,tVar,tFix,mc,lucro};
+  return {cabNomes:Object.fromEntries(cabins.map(c=>[c.id,c.name])),porCab,receita,revLinhas,...(reservas?{reservas}:{}),custos,byCat,varCats,fixCats,tVar,tFix,mc,lucro};
 }
 function dreResumoEl(R,mes){ // o bloco escuro do DRE (usado no gerador e na aba DRE)
   const box=el('div','dre-sum');box.appendChild(el('div','eb','DRE — Demonstração de Resultado'));
@@ -1398,6 +1441,7 @@ function renderGd(){
   // fechamentos
   const fl=$('gdFech');fl.textContent='';const vis=gdFechVisiveis();
   if(!vis.length)fl.appendChild(el('p','hint','Nenhum fechamento enviado ainda. Na aba Fechamentos, use "Enviar para DRE".'));
+  else if(regraNova(GD.month))renderGdFechNovo(fl,vis);
   else{const w=el('div','tw'),t=document.createElement('table');t.innerHTML='<thead><tr><th></th><th>Período</th>'+cabins.map(c=>'<th>'+c.name.replace(/</g,'&lt;')+'</th>').join('')+'<th>Limpezas</th><th>Comissão</th><th>Extras</th><th></th></tr></thead>';const bd=document.createElement('tbody');
     vis.forEach(c=>{const d=c.data||{},tt=d.tot||{},tr=document.createElement('tr');const td0=document.createElement('td');const ck=document.createElement('input');ck.type='checkbox';ck.style.width='auto';ck.checked=GD.incl.has(c.id);
       ck.onchange=()=>{ck.checked?GD.incl.add(c.id):GD.incl.delete(c.id);GD.dirty=true;renderGdResumo()};td0.appendChild(ck);tr.appendChild(td0);
@@ -1412,7 +1456,7 @@ function renderGd(){
   GD.revs.forEach(r=>{r.v=r.v||{};const row=el('div','fch-row');row.appendChild(gdInput('text',r.label,'Período (ex.: 14 a 20 de junho)',v=>{r.label=v}));
     cabins.forEach(c=>{const i=gdInput('number',r.v[c.id]||'',c.name,v=>{r.v[c.id]=parseFloat(v)||0;renderGdResumo()},'v');i.title=c.name;row.appendChild(i)});
     row.appendChild(gdX(()=>{GD.revs=GD.revs.filter(x=>x!==r)}));rv.appendChild(row)});
-  if(!GD.revs.length)rv.appendChild(el('p','hint','Receitas fora dos fechamentos enviados (opcional).'));
+  if(!GD.revs.length)rv.appendChild(el('p','hint',regraNova(GD.month)?'Nenhuma outra receita neste mês.':'Receitas fora dos fechamentos enviados (opcional).'));
   // custos manuais
   const cs=$('gdCosts');cs.textContent='';
   GD.costs.forEach(c=>{const row=el('div','fch-row');row.appendChild(gdInput('text',c.desc,'Descrição do custo',v=>{c.desc=v}));
@@ -1421,7 +1465,45 @@ function renderGd(){
   if(!GD.costs.length)cs.appendChild(el('p','hint','Nenhum custo lançado à mão ainda (luz, internet, arrendamento etc.).'));
   renderGdResumo();
 }
+function gdTextos(){
+  const n=regraNova(GD.month);
+  $('gdCalT').textContent=n?'Reservas do mês':'Reservas do calendário';
+  $('gdCalH').textContent=n?'Todas as reservas com entrada neste mês, direto do calendário, mesmo as que já foram em fechamento. As de Antonio já vêm líquidas.':'Entram sozinhas, pela data de entrada, quando têm valor escrito no calendário (ou foram pagas pelo site). As que já estão num fechamento enviado não aparecem aqui, para não contar duas vezes.';
+  $('gdFechT').textContent=n?'Custos extras dos fechamentos':'Fechamentos enviados';
+  $('gdFechH').textContent=n?'Marque os fechamentos que entram neste mês. Deles vêm só os custos extras: reservas, limpeza e comissão já estão na lista acima. Desmarque o custo que for só um acerto entre vocês.':'Marque os que entram neste mês. Os do mês escolhido já vêm marcados. Fechamentos que já fazem parte do DRE fixo de outro mês não aparecem.';
+  $('gdPdfCard').classList.toggle('hide',n);
+  $('gdRevH').textContent=n?(GD.revs.length?'Atenção: as reservas do mês já entram sozinhas. Se alguma linha abaixo for reserva, remova para não contar duas vezes.':'Só para dinheiro que não é de reserva.'):'';
+}
+function gdTabela(cab){const w=el('div','tw'),t=document.createElement('table'),h=document.createElement('thead'),tr=document.createElement('tr'),bd=document.createElement('tbody');cab.forEach(x=>tr.appendChild(el('th',null,x)));h.appendChild(tr);t.append(h,bd);w.appendChild(t);return {w,bd}}
+function gdCheck(on,fn,rot){const i=document.createElement('input');i.type='checkbox';i.style.width='auto';i.checked=on;i.setAttribute('aria-label',rot);i.onchange=()=>{fn(i.checked);GD.dirty=true;renderGd()};return i}
+const nomeRes=x=>x.nome||CANAL_NOME[x.canal]||'(sem nome)';
+function alertaFalta(b,falta){if(!falta.length)return;const a=el('div','alerta');a.textContent=(falta.length===1?'1 reserva deste mês está sem valor: ':falta.length+' reservas deste mês estão sem valor: ')+falta.map(e=>(nomeEstadia(e)||CANAL_NOME[e.canal]||e.canal)+' ('+cabName(e.cab)+', '+br(e.start)+')').join('; ')+'. Escreva o valor na aba Calendário.';b.appendChild(a)}
+function renderGdCalNovo(){
+  const b=$('gdCal'),N=dreNovo(GD.month,GD);b.textContent='';
+  if(N.soma.length){const {w,bd}=gdTabela(['Hóspede','Cabana','Entrada','Saída','Valor','Limpeza','Comissão','Sobra']);
+    const linha=(cs,neg)=>{const tr=document.createElement('tr');cs.forEach((v,i)=>{const td=el('td',null,v);if(i>3)td.style.whiteSpace='nowrap';if(neg)td.style.fontWeight='700';tr.appendChild(td)});bd.appendChild(tr)};
+    N.soma.forEach(x=>{const l=jaLiquida(x);linha([nomeRes(x)+(x.nome&&CANAL_NOME[x.canal]?' · '+(l?'Antonio':CANAL_NOME[x.canal]):''),cabName(x.cab),x.ini?br(x.ini):'—',x.fim?br(x.fim):'—',dMoney(x.valor),l?'já líquida':dMoney(x.limp),l?'já líquida':dMoney(x.com),dMoney(x.valor-x.limp-x.com)])});
+    const f=N.soma.reduce((a,x)=>a+x.valor,0);linha(['Total ('+N.soma.length+')','','','',dMoney(f),dMoney(N.limpT),dMoney(N.comT),dMoney(f-N.limpT-N.comT)],true);b.appendChild(w)}
+  else b.appendChild(el('p','hint','Nenhuma reserva com valor neste mês ainda.'));
+  if(N.opc.length){b.appendChild(el('p','hint','Estas só entram na conta se você marcar:'));
+    N.opc.forEach(x=>{const l=el('label','ck');l.style.cssText='display:flex;gap:8px;align-items:flex-start;color:var(--ink);margin-bottom:8px';l.append(gdCheck(GD.resOn.has(x.k),v=>{v?GD.resOn.add(x.k):GD.resOn.delete(x.k)},'Somar '+nomeRes(x)),el('span',null,nomeRes(x)+' · '+cabName(x.cab)+(x.ini?' · '+br(x.ini)+' a '+br(x.fim):'')+' · '+dMoney(x.valor)+': '+x.motivo+'.'));b.appendChild(l)})}
+  alertaFalta(b,N.falta);
+}
+function gdExcluirFech(c){const b=el('button','btn danger','Excluir');b.type='button';b.style.cssText='padding:5px 10px;font-size:13px';
+  b.onclick=async()=>{if(!confirm('Excluir o fechamento de '+br(c.period_start)+' a '+br(c.period_end)+'? Ele sai do Gerador de DRE.'))return;const {error}=await sb.from('closings').delete().eq('id',c.id);if(error){toast('Não foi possível excluir.');return}GD.incl.delete(c.id);toast('Fechamento excluído.');loadAll()};return b}
+function renderGdFechNovo(fl,vis){
+  vis.forEach(c=>{const on=GD.incl.has(c.id),ex=((c.data||{}).ex||[]).map((e,i)=>({e,k:chExtra(c,e,i)})).filter(x=>Number(x.e.valor)>0);
+    const bx=el('div','fch-cab'),hd=el('div','hd'),l=el('label','ck');l.style.cssText='display:flex;gap:8px;align-items:center;color:var(--ink);margin:0';
+    l.append(gdCheck(on,v=>{v?GD.incl.add(c.id):GD.incl.delete(c.id)},'Incluir fechamento'),el('b',null,br(c.period_start)+' a '+br(c.period_end)+(c.period_start.slice(0,7)!==GD.month?' (outro mês)':'')));hd.appendChild(l);if(!c.dre_month)hd.appendChild(gdExcluirFech(c));bx.appendChild(hd);
+    if(!ex.length)bx.appendChild(el('p','hint','Sem custos extras.'));
+    ex.forEach(({e,k})=>{const row=el('div','fch-row');if(!on)row.style.opacity='.5';
+      const ck=gdCheck(!GD.exOff.has(k),v=>{v?GD.exOff.delete(k):GD.exOff.add(k)},'Incluir custo');ck.disabled=!on;ck.style.flex='0 0 auto';const t=el('span',null,e.descricao||'Custo extra');t.style.cssText='flex:1 1 140px';
+      const s=document.createElement('select');s.style.cssText='flex:0 0 160px;width:auto';s.setAttribute('aria-label','Categoria');s.disabled=!on;DRE_CATS.forEach(x=>{const o=document.createElement('option');o.value=x;o.textContent=x;s.appendChild(o)});s.value=GD.exCat[k]||catExtra(e.descricao);s.onchange=()=>{GD.exCat[k]=s.value;GD.dirty=true;renderGdResumo()};
+      row.append(ck,t,s,el('b',null,dMoney(Number(e.valor))));bx.appendChild(row)});
+    fl.appendChild(bx)});
+}
 function renderGdCal(){
+  gdTextos();if(regraNova(GD.month)){renderGdCalNovo();return}
   const b=$('gdCal'),A=autoCalendario(GD.month);b.textContent='';
   const l=el('label','ck');l.style.cssText='display:flex;gap:8px;align-items:center;color:var(--ink);margin-bottom:10px';const i=document.createElement('input');i.type='checkbox';i.style.width='auto';i.checked=GD.cal;i.onchange=()=>{GD.cal=i.checked;GD.dirty=true;renderGdResumo()};l.append(i,el('span',null,'Somar estas reservas neste mês'));b.appendChild(l);
   if(A.itens.length){const w=el('div','tw'),t=document.createElement('table');t.innerHTML='<thead><tr><th>Hóspede</th><th>Cabana</th><th>Entrada</th><th>Saída</th><th>Valor</th></tr></thead>';const bd=document.createElement('tbody');
@@ -1433,10 +1515,10 @@ function renderGdCal(){
 function renderGdResumo(){
   const R=gdCalc(),a=$('gdAuto');a.textContent='';
   const auto=R.custos.filter(c=>c.auto);
-  if(auto.length){a.appendChild(el('p','hint','Calculados sozinhos (reservas do calendário e fechamentos incluídos):'));auto.forEach(c=>{const d=el('div','fch-line');d.appendChild(el('span',null,c.desc+' · '+c.cat));d.appendChild(el('span','neg',dMoney(c.val)));a.appendChild(d)})}
+  if(auto.length){a.appendChild(el('p','hint','Calculados sozinhos (das reservas e dos fechamentos marcados):'));auto.forEach(c=>{const d=el('div','fch-line');d.appendChild(el('span',null,c.desc+' · '+c.cat));d.appendChild(el('span','neg',dMoney(c.val)));a.appendChild(d)})}
   const s=$('gdSum');s.textContent='';s.appendChild(dreResumoEl(R,GD.month));
 }
-function gdDados(){return {cal:GD.cal,incl:[...GD.incl],revs:GD.revs.map(({id,...r})=>r),costs:GD.costs.map(({id,...c})=>c)}}
+function gdDados(){return {cal:GD.cal,resOn:[...GD.resOn],exOff:[...GD.exOff],exCat:GD.exCat,incl:[...GD.incl],revs:GD.revs.map(({id,...r})=>r),costs:GD.costs.map(({id,...c})=>c)}}
 async function gdSalvar(status){
   const R=gdCalc(),mes=GD.month+'-01',data={...gdDados(),...(status==='fixo'?{snap:R,fechamentos:gdFechVisiveis().filter(c=>GD.incl.has(c.id)).map(c=>({id:c.id,ini:c.period_start,fim:c.period_end}))}:{})};
   const rep=dreReports.find(r=>r.month.slice(0,7)===GD.month);
@@ -1465,8 +1547,10 @@ function dreHtmlImpressao(R,mes,extra){
 }
 function dreDetalhesHtml(R){
   const e=x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;');const ids=Object.keys(R.porCab);
-  return '<h3>Receitas</h3><table><tr><th>Origem</th>'+ids.map(i=>'<th style="text-align:right">'+e(R.cabNomes[i]||i)+'</th>').join('')+'</tr>'+
-    (R.revLinhas.length?R.revLinhas.map(l=>'<tr><td>'+e(l.label)+'</td>'+ids.map(i=>'<td style="text-align:right">'+dMoney(Number(l.v[i])||0)+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+(ids.length+1)+'">Nenhuma receita.</td></tr>')+'</table>'+
+  const D=v=>'<td style="text-align:right;white-space:nowrap">'+v+'</td>',res=R.reservas?'<h3>Reservas do mês</h3><table><tr><th>Hóspede</th><th>Cabana</th><th>Período</th>'+['Valor','Limpeza','Comissão','Sobra'].map(x=>'<th style="text-align:right">'+x+'</th>').join('')+'</tr>'+
+    (R.reservas.length?R.reservas.map(x=>'<tr><td>'+e(nomeRes(x))+(jaLiquida(x)?' (Antonio, já líquida)':'')+'</td><td>'+e(R.cabNomes[x.cab]||x.cab)+'</td><td>'+(x.ini?br(x.ini)+' a '+br(x.fim):'—')+'</td>'+D(dMoney(x.valor))+D(dMoney(x.limp))+D(dMoney(x.com))+D(dMoney(x.valor-x.limp-x.com))+'</tr>').join(''):'<tr><td colspan="7">Nenhuma reserva.</td></tr>')+'</table>':'';
+  return res+(R.reservas&&!R.revLinhas.length?'':'<h3>'+(R.reservas?'Outras receitas':'Receitas')+'</h3><table><tr><th>Origem</th>'+ids.map(i=>'<th style="text-align:right">'+e(R.cabNomes[i]||i)+'</th>').join('')+'</tr>'+
+    (R.revLinhas.length?R.revLinhas.map(l=>'<tr><td>'+e(l.label)+'</td>'+ids.map(i=>'<td style="text-align:right">'+dMoney(Number(l.v[i])||0)+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+(ids.length+1)+'">Nenhuma receita.</td></tr>')+'</table>')+
     '<h3>Custos e despesas</h3><table><tr><th>Descrição</th><th>Categoria</th><th style="text-align:right">Valor</th></tr>'+
     (R.custos.length?R.custos.map(c=>'<tr><td>'+e(c.desc)+'</td><td>'+e(c.cat)+'</td><td style="text-align:right">'+dMoney(c.val)+'</td></tr>').join(''):'<tr><td colspan="3">Nenhum custo.</td></tr>')+'</table>';
 }
@@ -1544,9 +1628,12 @@ function finReservas(){
   // valores que você escreveu no calendário (só valem enquanto a reserva existe: cancelou, sai do financeiro)
   cabins.forEach(c=>estadiasCanal(c.id).forEach(e=>{if(e.canal==='site')return;const v=valorEscrito(c.id,e.b.start_date,e.b.end_date);
     if(v>0)m.set(c.id+'|'+e.start+'|'+e.end,{cab:c.id,ini:e.start,fim:e.end,nome:(e.canal==='reserva'?e.b.note:nomeEscrito(c.id,e.b.start_date,e.b.end_date))||'',valor:v,canal:e.canal,origem:'calendario'})}));
+  const noCal=new Set(cabins.flatMap(c=>estadiasCanal(c.id)).map(e=>e.cab+'|'+e.start+'|'+e.end)),marcadas=new Set((dreReports||[]).flatMap(r=>(r.data||{}).resOn||[]));
   (closings||[]).slice().sort((a,b)=>(a.created_at||'')<(b.created_at||'')?-1:1).forEach(c=>{const d=c.data||{};
     Object.entries(d.res||{}).forEach(([cab,l])=>(l||[]).forEach((r,i)=>{
       const v=Number(r.valor)||0;
+      if(regraNova((r.ini||c.period_start).slice(0,7))&&!(r.ini&&r.fim&&noCal.has(cab+'|'+r.ini+'|'+r.fim))){ // fora do calendário: só conta se foi marcada no Gerador de DRE
+        const k=r.ini&&r.fim?cab+'|'+r.ini+'|'+r.fim:'man|'+c.id+'|'+cab+'|'+i+'|'+(r.nome||'')+'|'+v;if(!marcadas.has(k))return}
       if(r.ini&&r.fim&&!v&&m.has(cab+'|'+r.ini+'|'+r.fim))return;
       if(r.ini&&r.fim)m.set(cab+'|'+r.ini+'|'+r.fim,{cab,ini:r.ini,fim:r.fim,nome:r.nome||'',valor:v,canal:r.canal||'outro',origem:'fechamento'});
       else m.set('man|'+c.id+'|'+cab+'|'+i,{cab,ini:c.period_start,fim:null,nome:r.nome||'',valor:v,canal:'outro',origem:'fechamento'});
@@ -1556,7 +1643,7 @@ function finReservas(){
 // Reservas do mês que já têm valor e ainda não estão em nenhum fechamento enviado: entram no DRE sozinhas, com a mesma conta de limpeza e comissão do fechamento
 function autoCalendario(mes){
   const noFech=new Set();let cfg=null;
-  (closings||[]).slice().sort((a,b)=>(a.created_at||'')<(b.created_at||'')?-1:1).forEach(c=>{const d=c.data||{};if(d.cfg)cfg=d.cfg;Object.entries(d.res||{}).forEach(([cab,l])=>(l||[]).forEach(r=>{if(r.ini&&r.fim)noFech.add(cab+'|'+r.ini+'|'+r.fim)}))});
+  (closings||[]).filter(c=>c.period_start.slice(0,7)<DRE_NOVA).sort((a,b)=>(a.created_at||'')<(b.created_at||'')?-1:1).forEach(c=>{const d=c.data||{};if(d.cfg)cfg=d.cfg;Object.entries(d.res||{}).forEach(([cab,l])=>(l||[]).forEach(r=>{if(r.ini&&r.fim)noFech.add(cab+'|'+r.ini+'|'+r.fim)}))});
   cfg=cfg||fchCfg();
   const doMes=cabins.flatMap(c=>estadiasCanal(c.id)).filter(e=>e.start.slice(0,7)===mes&&!noFech.has(e.cab+'|'+e.start+'|'+e.end)),fin=finReservas();
   const itens=[],falta=[];
@@ -1570,6 +1657,7 @@ function custosMes(mes){ // mes = 'AAAA-MM'
   const rep=(dreReports||[]).find(r=>r.month.slice(0,7)===mes);
   if(rep&&rep.status==='fixo'&&rep.data&&rep.data.snap)return {fonte:'DRE fixo',custos:rep.data.snap.custos||[]};
   const custos=[];
+  if(regraNova(mes)){custos.push(...dreNovo(mes,estadoDre(mes)).custos);((rep&&rep.data&&rep.data.costs)||[]).forEach(c=>custos.push({desc:c.desc||'',cat:c.cat||'Outros',val:Number(c.val)||0}));return {fonte:'reservas do calendário, custos extras dos fechamentos'+(rep?' e rascunho do DRE':''),custos}}
   (closings||[]).filter(c=>c.period_start.slice(0,7)===mes&&(!c.dre_month||c.dre_month.slice(0,7)===mes)).forEach(c=>{const t=(c.data||{}).tot||{},lab=br(c.period_start)+' a '+br(c.period_end);
     if(t.limp>0)custos.push({desc:'Limpeza + lavanderia — '+lab,cat:'Limpezas',val:Number(t.limp)});
     if(t.com>0)custos.push({desc:'Comissão do host — '+lab,cat:'Comissão',val:Number(t.com)});
