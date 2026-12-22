@@ -1200,11 +1200,12 @@ const fchFmt=n=>'R$ '+(Math.round(n*100)/100).toLocaleString('pt-BR',{minimumFra
 const fchUid=()=>Math.random().toString(36).slice(2,9);
 const fchNum=v=>parseFloat(v)||0;
 function fchCfg(){return {limp:fchNum($('fchLimp').value),com:fchNum($('fchCom').value)}}
+const jaLiquida=r=>r.canal==='reserva'; // reservas de Antonio: o valor já vem líquido
 function fchTot(){
-  const cfg=fchCfg(),porCab={};let fat=0,qtd=0;
-  cabins.forEach(c=>{const l=FCH.res[c.id]||[];const v=l.reduce((a,r)=>a+fchNum(r.valor),0);porCab[c.id]={v,n:l.length};fat+=v;qtd+=l.length});
-  const limp=qtd*cfg.limp,saldo=fat-limp,com=Math.max(saldo,0)*(cfg.com/100),ex=FCH.ex.reduce((a,e)=>a+fchNum(e.valor),0);
-  return {cfg,porCab,fat,qtd,limp,saldo,com,ex,total:limp+com+ex};
+  const cfg=fchCfg(),porCab={};let fat=0,qtd=0,fatA=0,qtdA=0; // fatA/qtdA: reservas de Antonio, que já chegam sem limpeza e sem a comissão dele
+  cabins.forEach(c=>{const l=FCH.res[c.id]||[];const v=l.reduce((a,r)=>a+fchNum(r.valor),0);porCab[c.id]={v,n:l.length};fat+=v;qtd+=l.length;l.filter(jaLiquida).forEach(r=>{fatA+=fchNum(r.valor);qtdA++})});
+  const limp=(qtd-qtdA)*cfg.limp,saldo=fat-fatA-limp,com=Math.max(saldo,0)*(cfg.com/100),ex=FCH.ex.reduce((a,e)=>a+fchNum(e.valor),0);
+  return {cfg,porCab,fat,qtd,fatA,qtdA,limp,saldo,com,ex,total:limp+com+ex};
 }
 function fchLinha(item,campoTxt,ph,onDel){
   const r=el('div','fch-row');
@@ -1238,7 +1239,8 @@ function fchResumo(){
   const box=$('fchSum');box.textContent='';
   const ln=(a,b,neg,tot)=>{const d=el('div','fch-line'+(tot?' total':''));d.appendChild(el('span',null,a));d.appendChild(el('span',neg?'neg':null,b));box.appendChild(d)};
   ln('Total faturado ('+t.qtd+(t.qtd===1?' reserva':' reservas')+', '+cabins.map(c=>c.name).join(' + ')+')',fchFmt(t.fat));
-  ln('Limpeza + lavanderia ('+t.qtd+' × '+fchFmt(t.cfg.limp)+')','– '+fchFmt(t.limp),true);
+  if(t.qtdA)ln('Reservas de Antonio, já líquidas ('+t.qtdA+'): fora da conta do host','– '+fchFmt(t.fatA),true);
+  ln('Limpeza + lavanderia ('+(t.qtd-t.qtdA)+' × '+fchFmt(t.cfg.limp)+')','– '+fchFmt(t.limp),true);
   ln('Saldo após limpezas',fchFmt(t.saldo));
   ln('Comissão do host ('+t.cfg.com+'%)','– '+fchFmt(t.com),true);
   ln('Custos extras','– '+fchFmt(t.ex),true);
@@ -1281,7 +1283,8 @@ function fchRelatorio(){
   '<h2>Custos extras</h2><table>'+linhas(FCH.ex,'descricao','Nenhum custo extra.')+'</table>'+
   '<h2>Resumo combinado — valor a pagar ao host</h2>'+
   '<div class="summary-line"><span>Total faturado ('+t.qtd+' reservas)</span><span>'+fchFmt(t.fat)+'</span></div>'+
-  '<div class="summary-line"><span>Limpeza + lavanderia ('+t.qtd+' limpezas × '+fchFmt(t.cfg.limp)+')</span><span class="neg">– '+fchFmt(t.limp)+'</span></div>'+
+  (t.qtdA?'<div class="summary-line"><span>Reservas de Antonio, já líquidas ('+t.qtdA+')</span><span class="neg">– '+fchFmt(t.fatA)+'</span></div>':'')+
+  '<div class="summary-line"><span>Limpeza + lavanderia ('+(t.qtd-t.qtdA)+' limpezas × '+fchFmt(t.cfg.limp)+')</span><span class="neg">– '+fchFmt(t.limp)+'</span></div>'+
   '<div class="summary-line"><span>Saldo após limpezas</span><span>'+fchFmt(t.saldo)+'</span></div>'+
   '<div class="summary-line"><span>Comissão do host ('+t.cfg.com+'%)</span><span class="neg">– '+fchFmt(t.com)+'</span></div>'+
   '<div class="summary-line"><span>Custos extras</span><span class="neg">– '+fchFmt(t.ex)+'</span></div>'+
@@ -1422,8 +1425,8 @@ function renderGdCal(){
   const b=$('gdCal'),A=autoCalendario(GD.month);b.textContent='';
   const l=el('label','ck');l.style.cssText='display:flex;gap:8px;align-items:center;color:var(--ink);margin-bottom:10px';const i=document.createElement('input');i.type='checkbox';i.style.width='auto';i.checked=GD.cal;i.onchange=()=>{GD.cal=i.checked;GD.dirty=true;renderGdResumo()};l.append(i,el('span',null,'Somar estas reservas neste mês'));b.appendChild(l);
   if(A.itens.length){const w=el('div','tw'),t=document.createElement('table');t.innerHTML='<thead><tr><th>Hóspede</th><th>Cabana</th><th>Entrada</th><th>Saída</th><th>Valor</th></tr></thead>';const bd=document.createElement('tbody');
-    A.itens.slice().sort((x,y)=>x.ini<y.ini?-1:1).forEach(r=>{const tr=document.createElement('tr');[r.nome||CANAL_NOME[r.canal]||'(sem nome)',cabName(r.cab),br(r.ini),br(r.fim),dMoney(r.valor)].forEach(v=>tr.appendChild(el('td',null,v)));bd.appendChild(tr)});t.appendChild(bd);w.appendChild(t);b.appendChild(w);
-    b.appendChild(el('p','hint','Total: '+dMoney(A.fat)+'. Limpeza: '+dMoney(A.limp)+' ('+A.itens.length+' × '+dMoney(Number(A.cfg.limp)||0)+'). Comissão do host: '+dMoney(A.com)+' ('+String(A.cfg.com).replace('.',',')+'% depois das limpezas).'))}
+    A.itens.slice().sort((x,y)=>x.ini<y.ini?-1:1).forEach(r=>{const tr=document.createElement('tr');[r.nome||CANAL_NOME[r.canal]||'(sem nome)',cabName(r.cab),br(r.ini),br(r.fim),dMoney(r.valor)+(jaLiquida(r)?' (já líquida)':'')].forEach(v=>tr.appendChild(el('td',null,v)));bd.appendChild(tr)});t.appendChild(bd);w.appendChild(t);b.appendChild(w);
+    b.appendChild(el('p','hint','Total: '+dMoney(A.fat)+'. Limpeza: '+dMoney(A.limp)+' ('+A.n+' × '+dMoney(Number(A.cfg.limp)||0)+'). Comissão do host: '+dMoney(A.com)+' ('+String(A.cfg.com).replace('.',',')+'% depois das limpezas).'+(A.n<A.itens.length?' As reservas de Antonio já vêm líquidas, sem esses descontos.':'')))}
   else b.appendChild(el('p','hint','Nenhuma reserva com valor fora dos fechamentos neste mês.'));
   if(A.falta.length){const a=el('div','alerta');a.textContent=(A.falta.length===1?'1 reserva deste mês está sem valor: ':A.falta.length+' reservas deste mês estão sem valor: ')+A.falta.map(e=>(nomeEstadia(e)||CANAL_NOME[e.canal]||e.canal)+' ('+cabName(e.cab)+', '+br(e.start)+')').join('; ')+'. Escreva o valor na aba Calendário.';b.appendChild(a)}
 }
@@ -1559,8 +1562,8 @@ function autoCalendario(mes){
   const itens=[],falta=[];
   doMes.forEach(e=>{const r=fin.find(x=>x.cab===e.cab&&x.ini===e.start&&x.fim===e.end&&x.valor>0);if(r)itens.push(r);else falta.push(e)});
   const porCab=Object.fromEntries(cabins.map(c=>[c.id,itens.filter(r=>r.cab===c.id).reduce((a,r)=>a+r.valor,0)]));
-  const fat=itens.reduce((a,r)=>a+r.valor,0),limp=itens.length*(Number(cfg.limp)||0),com=Math.round(Math.max(fat-limp,0)*(Number(cfg.com)||0))/100;
-  return {itens,falta,porCab,fat,limp,com,cfg};
+  const fat=itens.reduce((a,r)=>a+r.valor,0),comDesc=itens.filter(r=>!jaLiquida(r)),limp=comDesc.length*(Number(cfg.limp)||0),com=Math.round(Math.max(comDesc.reduce((a,r)=>a+r.valor,0)-limp,0)*(Number(cfg.com)||0))/100;
+  return {itens,falta,porCab,fat,limp,com,cfg,n:comDesc.length};
 }
 const usaAuto=rep=>{const d=(rep&&rep.data)||{};return d.cal!=null?!!d.cal:!(d.revs||[]).length}; // rascunhos antigos com receita lançada à mão começam desligados, para não somar duas vezes
 function custosMes(mes){ // mes = 'AAAA-MM'
@@ -1707,7 +1710,7 @@ async function editarNomeValor(b){
   const campos=[{info:(direta?'Reserva de Antonio':(ORIGEM[b.source]||b.source))+', '+br(b.start_date)+' a '+br(b.end_date)+'.'},
     {k:'n',label:'Nome do hóspede',type:'text',value:nomeAt}];
   if(fe)campos.push({info:'Valor: '+money(val)+'. Ele já está no fechamento de '+br(fe.period_start)+' a '+br(fe.period_end)+'. Para mudar, envie esse fechamento de novo com o valor certo.'});
-  else campos.push({k:'v',label:'Valor que entra para você (R$), já sem a taxa da plataforma',type:'money',value:val?val.toLocaleString('pt-BR',{minimumFractionDigits:2,useGrouping:false}):''});
+  else campos.push({k:'v',label:direta?'Valor líquido que entra para você (R$), já sem limpeza e sem a comissão do Antonio':'Valor que entra para você (R$), já sem a taxa da plataforma',type:'money',value:val?val.toLocaleString('pt-BR',{minimumFractionDigits:2,useGrouping:false}):''});
   campos.push({info:'O host vê só o primeiro nome. O valor só aparece aqui no painel.'});
   const v=await askForm(cabName(b.cabin_id)+' · nome e valor',campos,'Salvar');
   if(!v)return;
