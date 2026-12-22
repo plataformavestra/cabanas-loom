@@ -46,17 +46,19 @@ main{padding:18px 22px 60px;max-width:1100px;margin:0 auto}
 .day.past{opacity:.45}
 .day.empty{border:0;background:transparent;cursor:default}
 .day.sel{outline:2px solid var(--acc);background:#f6e9d6}
-.day .b{position:absolute;left:3px;right:3px;bottom:3px;height:5px;border-radius:3px}
-.day .b.manual{background:var(--manual)}.day .b.reserva{background:var(--reserva)}.day .b.airbnb{background:var(--airbnb)}.day .b.booking{background:var(--booking)}.day .b.vrbo{background:var(--vrbo)}.day .b.site{background:var(--site)}
-.day.occ{background:#f9f4ea}
 .pv{min-width:0}.pv .grid{grid-template-columns:repeat(7,minmax(0,1fr))}
 .pv .day{cursor:default;flex-direction:column;justify-content:space-between;padding:3px 4px}
 .pv .day b{font-size:12px;font-weight:600;color:var(--ink);align-self:flex-end}
 .pv .day small{font-size:9px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .pv .day.alta{background:#f6ead6}.pv .day.rule{box-shadow:inset 0 0 0 2px #d9b98a}.pv .day.fer small{color:var(--bad)}
-.day .st{position:absolute;top:52%;height:6px;margin-top:-3px;background:#3a3028;pointer-events:none;z-index:1}
-.day .st.bl{background:#9a8b78}
-.day .st.ini{border-radius:4px 0 0 4px}.day .st.fim{border-radius:0 4px 4px 0}
+#months .grid{position:relative;grid-template-columns:repeat(7,minmax(0,1fr))}
+#months .day{aspect-ratio:auto;height:66px}#months .day.past{opacity:1;color:#b5aa9b;background:#fbf8f2}
+#months.duas .day{height:82px}
+.estb{position:absolute;height:26px;top:28px;display:flex;align-items:center;background:var(--c);color:#fff;font-size:12px;font-weight:600;pointer-events:none;z-index:1;min-width:0;padding:0 7px;box-shadow:0 0 0 1.5px #fff}
+.estb span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.estb.ini{border-top-left-radius:13px;border-bottom-left-radius:13px;padding-left:10px}.estb.fim{border-top-right-radius:13px;border-bottom-right-radius:13px;padding-right:10px}
+.estb.foi{background:color-mix(in srgb,var(--c) 32%,#fff);color:color-mix(in srgb,var(--c) 70%,#000)}
+#months.duas .estb{height:23px;top:24px;font-size:11px}#months.duas .estb.l1{top:52px}
 .leg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin:8px 0}
 .leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .selbar{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:12px}
@@ -182,13 +184,13 @@ th{font-weight:500;color:var(--mut);font-size:12px}
         <div class="months" id="months"></div>
         <div class="leg">
           <span><i style="background:var(--reserva)"></i>Reserva lançada por você</span>
-          <span><i style="background:var(--manual)"></i>Bloqueio seu (sem hóspede)</span>
+          <span><i style="background:var(--manual)"></i>Bloqueio (sem hóspede)</span>
           <span><i style="background:var(--airbnb)"></i>Airbnb</span>
           <span><i style="background:var(--booking)"></i>Booking</span>
           <span><i style="background:var(--vrbo)"></i>Vrbo</span>
           <span><i style="background:var(--site)"></i>Site</span>
         </div>
-        <div class="hint">Com uma cabana escolhida, a barra escura no meio dos dias mostra cada estadia, da entrada à saída (cinza = bloqueio seu sem hóspede). Clique no primeiro dia e depois no último dia da estadia (as noites ocupadas). O check-out é no dia seguinte ao último dia.</div>
+        <div class="hint">Cada barra é uma estadia, da entrada à saída, na cor de onde veio a reserva. Barra mais clara = estadia que já terminou. Em “Todas as cabanas”, a barra de cima é a Loom 1 e a de baixo é a Loom 2. O nome aparece quando a reserva é do site, quando você escreveu na observação ou quando está num fechamento enviado ao DRE. Para lançar datas, escolha uma cabana e clique no primeiro dia e depois no último dia da estadia (as noites ocupadas). O check-out é no dia seguinte ao último dia.</div>
         <div class="selbar" id="selbar" style="display:none">
           <div><label>Entrada (check-in)</label><input id="selIn" readonly></div>
           <div><label>Saída (check-out)</label><input id="selOut" readonly></div>
@@ -1599,14 +1601,8 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
 
 /* ---------- calendário ---------- */
 function cabinFilter(){return $('calCabin').value}
-function occupancy(day){ // retorna lista de origens que ocupam a noite `day`
-  const k=iso(day),f=cabinFilter();
-  const l=blocks.filter(b=>(f==='all'||b.cabin_id===f)&&b.start_date<=k&&k<b.end_date);
-  const reais=l.filter(b=>!fechadoOta(b)),fech=l.filter(fechadoOta);
-  return reais.map(b=>b.source).concat(fech.length?['manual']:[]);
-}
 function renderCal(){
-  const wrap=$('months');wrap.innerHTML='';
+  const wrap=$('months');wrap.innerHTML='';wrap.classList.toggle('duas',cabinFilter()==='all');
   for(let i=0;i<2;i++){
     const m=new Date(view.getFullYear(),view.getMonth()+i,1);
     const box=document.createElement('div');box.className='mon';
@@ -1620,28 +1616,53 @@ function renderCal(){
       const dt=new Date(m.getFullYear(),m.getMonth(),d);
       const el=document.createElement('div');el.className='day';el.textContent=d;
       if(dt<hoje)el.classList.add('past');
-      const occ=occupancy(dt);
-      if(occ.length){el.classList.add('occ');const b=document.createElement('span');b.className='b '+occ[0];el.appendChild(b)}
-      // barra de cada estadia: do meio do dia de entrada até o meio do dia de saída
-      const f=cabinFilter();
-      if(f!=='all'){const kk=iso(dt);
-        estadiasCal(f).forEach(e=>{
-          if(e.start<=kk&&kk<e.end){const sp=document.createElement('span');sp.className='st'+(e.bloq?' bl':'')+(e.start===kk?' ini':'');
-            const dw=dt.getDay();sp.style.left=e.start===kk?'56%':(dw===0?'0':'-3px');sp.style.right=dw===6?'0':'-3px';sp.title=(e.bloq?'Bloqueio: ':'Estadia: ')+br(e.start)+' a '+br(e.end);el.appendChild(sp)}
-          if(e.end===kk){const sp=document.createElement('span');sp.className='st fim'+(e.bloq?' bl':'');sp.style.left=dt.getDay()===0?'0':'-3px';sp.style.right='56%';sp.title='Saída '+br(e.end);el.appendChild(sp)}
-        })}
       const k=iso(dt);
       if(selA&&selB&&k>=selA&&k<=selB||selA&&!selB&&k===selA)el.classList.add('sel');
+      el.style.gridArea=(2+Math.floor((m.getDay()+d-1)/7))+' / '+(1+dt.getDay());
+      const tip=dicaDia(k);if(tip)el.title=tip;
       el.onclick=()=>pick(k);
       g.appendChild(el);
     }
+    barrasMes(g,m,last);
     box.appendChild(g);wrap.appendChild(box);
   }
 }
-function estadiasCal(cab){ // reservas (unindo duplicadas entre canais) + bloqueios seus, cada um como uma barra
-  const out=estadiasCanal(cab).map(e=>({start:e.start,end:e.end,bloq:false}));
-  blocks.filter(b=>b.cabin_id===cab&&(b.source==='manual'||fechadoOta(b))).forEach(b=>out.push({start:b.start_date,end:b.end_date,bloq:true}));
+function nomeEstadia(e){ // nome do hóspede, se já estiver escrito em algum lugar (site, observação ou fechamento)
+  if(e.canal==='site'){const r=(requests||[]).find(q=>q.block_id===e.b.id)||(requests||[]).find(q=>q.cabin_id===e.cab&&q.start_date===e.start&&q.end_date===e.end&&q.status==='confirmada');if(r&&r.guest_name)return r.guest_name}
+  if(e.canal==='reserva'&&e.b.note)return e.b.note;
+  const f=finReservas().find(r=>r.cab===e.cab&&r.ini===e.start&&r.fim===e.end&&r.nome);
+  return f?f.nome:'';
+}
+function estadiasCal(cab){ // uma barra por estadia (unindo duplicadas entre canais) + bloqueios, só nas noites sem reserva
+  const out=estadiasCanal(cab).map(e=>({cab,start:e.start,end:e.end,cor:CANAL_COR[e.canal]||'#9a8b78',txt:nomeEstadia(e)||CANAL_NOME[e.canal]||e.canal}));
+  const livre=k=>!out.some(e=>e.start<=k&&k<e.end);
+  const bl=blocks.filter(b=>b.cabin_id===cab&&(b.source==='manual'||fechadoOta(b))).sort((a,b)=>(a.source==='manual'?0:1)-(b.source==='manual'?0:1));
+  bl.forEach(b=>{let ini=null;const novos=[];
+    for(let k=b.start_date;k<=b.end_date;k=iso(addDays(fromIso(k),1))){const ok=k<b.end_date&&livre(k);
+      if(ok&&!ini)ini=k;
+      if(!ok&&ini){novos.push({cab,start:ini,end:k,cor:'var(--manual)',txt:b.note||'Bloqueio'});ini=null}}
+    out.push(...novos)});
   return out;
+}
+function dicaDia(k){
+  const f=cabinFilter(),cs=cabins.filter(c=>f==='all'||c.id===f);
+  return cs.flatMap(c=>estadiasCal(c.id).filter(e=>e.start<=k&&k<=e.end).map(e=>(f==='all'?c.name+': ':'')+e.txt+' · '+br(e.start)+' a '+br(e.end))).join('\n');
+}
+function barrasMes(g,m,last){ // desenha as barras por cima dos dias, quebrando a cada semana
+  const f=cabinFilter(),cs=cabins.filter(c=>f==='all'||c.id===f),y=m.getFullYear(),mm=m.getMonth(),off=m.getDay(),hojeIso=iso(new Date());
+  const A=iso(new Date(y,mm,1)),B=iso(new Date(y,mm,last)),GAP=3,INI=.10,FIM=.13; // começa logo no início do dia de entrada e termina logo no início do dia de saída
+  cs.forEach((c,li)=>estadiasCal(c.id).forEach(e=>{
+    if(e.end<A||e.start>B)return;
+    const d1=e.start<A?1:fromIso(e.start).getDate(),d2=e.end>B?last:fromIso(e.end).getDate();
+    for(let r=Math.floor((off+d1-1)/7);r<=Math.floor((off+d2-1)/7);r++){
+      const a=Math.max(d1,r*7-off+1),b=Math.min(d2,r*7-off+7),n=b-a+1,ini=a===d1&&e.start>=A,fim=b===d2&&e.end<=B;
+      const p=el('div','estb l'+li+(ini?' ini':'')+(fim?' fim':'')+(e.end<=hojeIso?' foi':''));
+      const cel='((100% - '+(n-1)*GAP+'px) / '+n+')';
+      p.style.cssText='grid-area:'+(r+2)+' / '+((off+a-1)%7+1)+' / auto / span '+n+';left:'+(ini?'calc('+cel+' * '+INI+')':'0')+';right:'+(fim?'calc('+cel+' * '+(1-FIM)+')':'0')+';--c:'+e.cor;
+      if(!(fim&&!ini&&n===1))p.appendChild(el('span',null,(ini||n>1)?e.txt:''));
+      if(fim&&!ini&&n===1)p.style.padding='0';
+      g.appendChild(p);
+    }}));
 }
 function pick(k){
   if(cabinFilter()==='all'){toast('Escolha uma cabana para bloquear datas.');return}
