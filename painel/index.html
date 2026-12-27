@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>Painel · Cabanas Loom</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icone-192.png"><link rel="apple-touch-icon" href="icone-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Loom"><meta name="theme-color" content="#f4efe6">
 <style>
 :root{--bg:#f4efe6;--card:#fffdf8;--ink:#2a2118;--mut:#7a6a58;--line:#e2d8c8;--acc:#8a5a2b;--acc2:#6b4420;--ok:#3f7d4e;--bad:#b3452f;
 --manual:#c98a3d;--reserva:#7a4fa0;--airbnb:#d9534f;--booking:#2f6fb3;--site:#3f7d4e;--vrbo:#1b3a8c}
@@ -174,7 +176,7 @@ th{font-weight:500;color:var(--mut);font-size:12px}
     <button data-tab="dre">DRE</button>
   </nav>
   <main>
-    <div id="tab-ini"><div id="iniBox"></div></div>
+    <div id="tab-ini"><div id="avTopo"></div><div id="iniBox"></div></div>
 
     <div id="tab-cal" class="hide">
       <div class="card">
@@ -314,6 +316,7 @@ th{font-weight:500;color:var(--mut);font-size:12px}
     </div>
 
     <div id="tab-msg" class="hide">
+      <div class="card"><h2>Avisos no celular</h2><div class="hint" style="margin:0 0 10px">Toda reserva nova, alterada ou cancelada avisa na tela do celular: site, Airbnb, Booking, Vrbo e as de Antonio.</div><div id="avBox"></div></div>
       <div class="card">
         <h2>Seu WhatsApp</h2>
         <div class="hint" style="margin:0 0 10px">É o número que o hóspede vê nos e-mails. No texto, escreva <b>{whatsapp}</b> e ele é trocado pelo número.</div>
@@ -496,6 +499,65 @@ function parseBr(t){const m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t.trim());if(!m)r
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),2600)}
 function maskDate(el){el.addEventListener('input',()=>{let v=el.value.replace(/\D/g,'').slice(0,8);if(v.length>4)v=v.slice(0,2)+'/'+v.slice(2,4)+'/'+v.slice(4);else if(v.length>2)v=v.slice(0,2)+'/'+v.slice(2);el.value=v})}
 
+/* ---------- avisos no celular (app na tela de início) ---------- */
+const AV={reg:null,sub:null,lista:[],erro:''};
+const ehIphone=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const ehApp=()=>navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+const podeAviso=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const avB64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const avChave=t=>Uint8Array.from(atob(t.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+async function avIniciar(){
+  avAbrir(location.search);if(location.search)history.replaceState(null,'',location.pathname);
+  if(navigator.clearAppBadge)navigator.clearAppBadge().catch(()=>{});
+  if(podeAviso()){try{AV.reg=await navigator.serviceWorker.register('sw.js',{scope:'./'});AV.sub=await AV.reg.pushManager.getSubscription();
+    if(AV.sub&&Notification.permission==='granted'){ // a chave do painel mudou: assina de novo
+      const k=AV.sub.options&&AV.sub.options.applicationServerKey;if(k&&settings.vapid_publica&&avB64(k)!==settings.vapid_publica){await AV.sub.unsubscribe();AV.sub=await avAssinar()}
+      await avGuardar(AV.sub)}}catch(e){AV.erro=String(e.message||e)}}
+  await avLista();
+}
+const avAssinar=()=>AV.reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:avChave(settings.vapid_publica)});
+async function avGuardar(sub){const j=sub.toJSON(),{error}=await sb.from('push_aparelhos').upsert({endpoint:sub.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,nome:/iPad/.test(navigator.userAgent)?'iPad':ehIphone?'iPhone':/Android/.test(navigator.userAgent)?'Android':'Computador'},{onConflict:'endpoint'});if(error)throw new Error(error.message)}
+async function avLista(){const q=await sb.from('push_aparelhos').select('*').order('criado_em');AV.lista=q.error?null:(q.data||[]);renderAv()}
+async function avAtivar(b){
+  b.disabled=true;
+  try{
+    // o pedido de permissão precisa vir direto do toque, antes de qualquer espera
+    const p=await Notification.requestPermission();
+    if(p!=='granted'){toast('Os avisos não foram permitidos neste aparelho.');renderAv();return}
+    AV.reg=AV.reg||await navigator.serviceWorker.register('sw.js',{scope:'./'});await navigator.serviceWorker.ready;
+    AV.sub=await avAssinar();await avGuardar(AV.sub);AV.erro='';toast('Avisos ativados neste aparelho.');await avLista();
+  }catch(e){AV.erro=String(e.message||e);toast('Não foi possível ativar os avisos.');renderAv()}
+}
+async function avTestar(b){b.disabled=true;const {error}=await sb.from('avisos').insert({chave:'teste-'+Date.now(),titulo:'Aviso de teste',corpo:'Os avisos da Loom estão funcionando.',url:'/painel/'});
+  toast(error?'Não foi possível enviar o teste.':'Teste enviado. Chega em até 2 minutos.');setTimeout(()=>{b.disabled=false},5000)}
+async function avDesligar(){if(!confirm('Desligar os avisos neste aparelho?'))return;const ep=AV.sub.endpoint;const {error}=await sb.from('push_aparelhos').delete().eq('endpoint',ep);if(error){toast('Não foi possível desligar.');return}await AV.sub.unsubscribe().catch(()=>{});AV.sub=null;toast('Avisos desligados neste aparelho.');avLista()}
+function avCorpo(box){
+  if(AV.lista===null||!settings.vapid_publica){box.appendChild(el('p','hint','Os avisos ainda não foram ativados no banco de dados.'));return}
+  const bt=(t,c,f)=>{const b=el('button',c,t);b.type='button';b.onclick=()=>f(b);return b},bar=el('div','bar');
+  const on=AV.sub&&Notification.permission==='granted'&&AV.lista.some(x=>x.endpoint===AV.sub.endpoint);
+  if(on){box.appendChild(el('p',null,'Avisos ligados neste aparelho.'));bar.append(bt('Enviar teste','btn',avTestar),bt('Desligar neste aparelho','btn ghost',avDesligar));box.appendChild(bar)}
+  else if(ehIphone&&!ehApp()){box.appendChild(el('p',null,'No iPhone, primeiro coloque o painel na tela de início:'));const o=document.createElement('ol');o.style.margin='0';['No Safari, toque em Compartilhar (o quadrado com a seta para cima).','Toque em "Adicionar à Tela de Início" e confirme.','Abra o ícone Loom, entre com seu e-mail e senha e toque em "Ativar avisos".'].forEach(t=>o.appendChild(el('li',null,t)));box.appendChild(o)}
+  else if(!podeAviso())box.appendChild(el('p','hint','Este aparelho não aceita avisos. No iPhone é preciso ter o iOS 16.4 ou mais novo.'));
+  else if(Notification.permission==='denied')box.appendChild(el('p',null,ehIphone?'Os avisos estão bloqueados. No iPhone, abra Ajustes, Notificações, Loom e ligue "Permitir Notificações". Depois volte aqui.':'Os avisos estão bloqueados neste navegador. Libere as notificações deste site nas configurações dele.'));
+  else{bar.appendChild(bt('Ativar avisos','btn',avAtivar));box.appendChild(bar)}
+  if(AV.erro)box.appendChild(el('p','hint','Detalhe: '+AV.erro));
+}
+function renderAv(){
+  const b=$('avBox'),t=$('avTopo');b.textContent='';t.textContent='';avCorpo(b);
+  if(AV.lista&&AV.lista.length)b.appendChild(el('p','hint','Aparelhos com aviso: '+AV.lista.map(x=>(x.nome||'Aparelho')+' (desde '+br(String(x.criado_em||'').slice(0,10))+(x.ultimo_erro?', com erro no último envio':'')+')').join(', ')+'.'));
+  // no app do celular, enquanto não estiver ligado, o convite aparece logo no Início
+  const on=AV.sub&&(AV.lista||[]).some(x=>x.endpoint===AV.sub.endpoint);
+  if(ehApp()&&!on&&AV.lista!==null&&settings.vapid_publica){const c=el('div','card');c.appendChild(el('h2',null,'Receber aviso das reservas'));avCorpo(c);t.appendChild(c)}
+}
+function avAbrir(q){ // toque no aviso: abre a aba (e a cabana) certa
+  const u=new URLSearchParams(q||''),a=u.get('aba'),c=u.get('cab');if(!['cal','res'].includes(a))return;
+  if(a==='cal'&&cabins.some(x=>x.id===c)){$('calCabin').value=c;$('calCabin').dispatchEvent(new Event('change'))}
+  const b=document.querySelector('nav button[data-tab="'+a+'"]');b.click();b.scrollIntoView({block:'nearest',inline:'center'});
+}
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',async e=>{if(e.data&&typeof e.data.abrir==='string'&&!$('app').classList.contains('hide')){await loadAll();avAbrir(e.data.abrir)}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||$('app').classList.contains('hide'))return;if(navigator.clearAppBadge)navigator.clearAppBadge().catch(()=>{});
+  if(!$('tab-ini').classList.contains('hide')&&$('dlg').classList.contains('hide')&&!GD.dirty)loadAll()}); // voltou ao app no Início: atualiza os números
+
 /* ---------- login ---------- */
 $('loginForm').addEventListener('submit',async e=>{
   e.preventDefault();$('loginErr').textContent='';$('loginBtn').disabled=true;
@@ -512,6 +574,7 @@ async function start(){
   $('login').classList.add('hide');$('app').classList.remove('hide');
   $('who').textContent=session.user.email;
   await loadAll();
+  avIniciar();
 }
 // Noite avulsa que a plataforma fechou porque ninguém reservou a tempo: depois que a data passa, é só um dia livre que não vendeu (não é bloqueio nem ocupação)
 const noiteVencida=b=>fechadoOta(b)&&b.end_date<=iso(new Date())&&diasEntre(b.start_date,b.end_date)<=1;
